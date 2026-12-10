@@ -6,6 +6,7 @@ function DefaultShell({ children }: ThemeShellProps) {
     "--accent": "#994511",
     "--accent-soft": "#F6E5D6",
     "--accent-soft-dark": "#4F3223",
+    "--hub-orange": "#F28C38",
     "--display-font": "var(--font-sans)",
     "--body-font": "var(--font-sans)",
     "--content-width": "760px",

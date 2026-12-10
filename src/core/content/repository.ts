@@ -79,26 +79,28 @@ export async function listArticleCards(filters: { query: string; category: strin
     }),
   };
   const pageSize = 12;
-  return prisma.$transaction(async (tx) => {
-    const total = await tx.content.count({ where });
-    const pages = Math.max(1, Math.ceil(total / pageSize));
-    const page = Math.min(pages, Math.max(1, filters.page));
-    const rows = await tx.content.findMany({
-      where,
-      select: {
-        id: true, title: true, slug: true, excerpt: true, readingTime: true, publishedAt: true,
-        category: articleCardInclude.category, coverMedia: articleCardInclude.coverMedia,
-        seriesItems: filters.series ? {
-          ...articleCardInclude.seriesItems,
-          where: { series: { slug: filters.series, visibility: "PUBLIC" } },
-        } : articleCardInclude.seriesItems,
-      },
-      orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
-      take: pageSize,
-      skip: (page - 1) * pageSize,
-    });
-    return { cards: rows.map(mapArticleCard), page, pages, total };
-  }, { isolationLevel: "RepeatableRead" });
+  // A relational findMany can issue several queries for included relations.
+  // Keep it outside an interactive transaction so the PostgreSQL pool can
+  // assign those queries their own clients instead of queueing them on one
+  // transaction client.
+  const total = await prisma.content.count({ where });
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(pages, Math.max(1, filters.page));
+  const rows = await prisma.content.findMany({
+    where,
+    select: {
+      id: true, title: true, slug: true, excerpt: true, readingTime: true, publishedAt: true,
+      category: articleCardInclude.category, coverMedia: articleCardInclude.coverMedia,
+      seriesItems: filters.series ? {
+        ...articleCardInclude.seriesItems,
+        where: { series: { slug: filters.series, visibility: "PUBLIC" } },
+      } : articleCardInclude.seriesItems,
+    },
+    orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+    take: pageSize,
+    skip: (page - 1) * pageSize,
+  });
+  return { cards: rows.map(mapArticleCard), page, pages, total };
 }
 
 function mapArticleCard(row: Pick<ContentRecord, "id" | "slug" | "title" | "excerpt" | "category" | "coverMedia" | "seriesItems" | "readingTime" | "publishedAt">): ArticleCardContent {

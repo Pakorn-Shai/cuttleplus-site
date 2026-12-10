@@ -6,16 +6,17 @@ import { KnowledgeCard } from "./knowledge-card";
 type Destination = { label: string; url: "/knowledge" | "/learning" | "/tools" | "/portfolio"; visible: boolean };
 
 const scenes = [
-  { label: "Knowledge Base", description: "เปิดหน้ากระดาษไปสู่บทความ คู่มือ และตัวอย่างที่ใช้ได้จริง", action: "เปิดคลังความรู้" },
-  { label: "Learning Hub", description: "ดูบทเรียนคณิตศาสตร์ตามระดับ พร้อมตัวอย่างและแบบฝึกหัด", action: "เลือกบทเรียน" },
-  { label: "Web Tools", description: "ฝึกพิมพ์ สุ่มรายการ หรือท้าทายตัวเองด้วยคำถามจับเวลา", action: "เลือกเครื่องมือ" },
-  { label: "Portfolio", description: "ดูผลงาน ประสบการณ์ และบทบาทเบื้องหลังแต่ละโปรเจกต์", action: "ดูผลงาน" },
+  { label: "Knowledge", description: "เปิดหน้ากระดาษไปสู่บทความ คู่มือ และตัวอย่างที่นำไปใช้ได้จริง", action: "สำรวจคลังความรู้", step: "01 · DISCOVER" },
+  { label: "Learning", description: "ต่อยอดความรู้ผ่านบทเรียนคณิตศาสตร์ วิดีโอ และคำอธิบายทีละขั้น", action: "สำรวจบทเรียน", step: "02 · LEARN" },
+  { label: "Tools", description: "นำสิ่งที่เรียนรู้ไปใช้กับเครื่องมือฝึกพิมพ์ สุ่มข้อมูล และแบบทดสอบ", action: "เลือกเครื่องมือ", step: "03 · APPLY" },
+  { label: "Portfolio", description: "ปิดท้ายด้วยผลงาน ประสบการณ์ และสิ่งที่สร้างขึ้นจากความรู้", action: "ชมผลงาน", step: "04 · CREATE" },
 ] as const;
 
 function BookIllustration({ scene }: { scene: number }) {
   return <svg className="sketch-svg" viewBox="0 0 520 300" aria-hidden="true">
     <ellipse cx="260" cy="256" rx="180" ry="16" fill="#252525" opacity=".08" />
     <path d="M58 91 Q155 63 258 96 Q363 64 462 91 L477 236 Q360 211 258 245 Q153 211 43 236Z" fill="#C2AA8E" stroke="#756551" strokeWidth="2" />
+    {scene === 0 && <path d="M47 224 Q153 198 258 232 Q366 195 473 222 L477 236 Q360 211 258 245 Q153 211 43 236Z" fill="#B48B62" stroke="#756551" strokeWidth="1.5" />}
     <path d="M66 78 Q150 53 258 87 Q369 53 454 78 L468 222 Q366 198 258 235 Q151 198 52 222Z" fill="#FFFDF8" stroke="#756551" strokeWidth="2" />
     <path d="M66 78 Q150 53 258 87 L258 235 Q151 198 52 222Z" fill="#F6F0E7" />
     <path d="M258 88V233 M52 222 Q151 198 258 235 Q366 198 468 222" stroke="#756551" fill="none" strokeWidth="1.5" />
@@ -42,6 +43,11 @@ function BookIllustration({ scene }: { scene: number }) {
       <circle cx="321" cy="130" r="13" /><path d="M298 163 Q321 137 345 160 M368 117L417 109 M368 133L420 125 M370 148L417 140 M289 187L425 168" />
       <path className="sketch-accent" d="M298 105L353 97" />
     </g>}
+    {scene === 0 && <g className="sketch-cover">
+      <path d="M66 78 Q150 54 258 87 L258 235 Q151 198 52 222Z" fill="#E8DFD0" stroke="#756551" strokeWidth="2" />
+      <path d="M86 111 Q157 90 226 111 M83 125 Q151 105 226 125 M81 139 Q149 120 226 139" fill="none" stroke="#C2AA8E" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M149 174 Q163 158 177 174 Q191 158 205 174 L205 190 L149 190Z" fill="none" stroke="#F28C38" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </g>}
     <g className="sketch-pencil" transform="translate(326 209) rotate(-22)">
       <path d="M0 0 L25 -8 L147 -8 Q155 -8 155 0 Q155 8 147 8 L25 8Z" fill="#F28C38" stroke="#6E4E37" strokeWidth="1.4" />
       <path d="M0 0 L25 -8 L25 8Z" fill="#E7C49D" stroke="#6E4E37" strokeWidth="1.3" />
@@ -63,9 +69,11 @@ export function SketchScenes({ siteName, destinations, cards }: { siteName: stri
           <div className="sketch-copy">
             {index === 0 ? <>
               <p className="sketch-site-name">{siteName}</p>
+              <p className="sketch-step">{scene.step}</p>
               <h1>From Sketch<br />to Reality<span>.</span></h1>
               <p>ทุกความคิดเริ่มจากหน้ากระดาษเปล่า</p>
-            </> : <><h2>{scene.label}<span>.</span></h2><p>{scene.description}</p></>}
+              <p className="sketch-scene-description">{scene.description}</p>
+            </> : <><p className="sketch-step">{scene.step}</p><h2>{scene.label}<span>.</span></h2><p>{scene.description}</p></>}
             <Link className="sketch-link" href={item.url}>{scene.action} <ArrowUpRight size={19} aria-hidden="true" /></Link>
           </div>
           <div className="sketch-stage"><BookIllustration scene={index} /></div>

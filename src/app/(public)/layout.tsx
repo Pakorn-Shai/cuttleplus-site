@@ -2,13 +2,13 @@ import { AnalyticsTracker } from "@/components/public/analytics-tracker";
 import { SiteFooter } from "@/components/public/site-footer";
 import { SiteHeader } from "@/components/public/site-header";
 import { ThemePreviewBar } from "@/components/public/theme-preview-bar";
-import { getPublicSections, publicNavigation } from "@/core/site/sections";
+import { publicNavigation } from "@/core/site/sections";
 import { getActiveThemeId, getSiteSettings } from "@/core/site/settings";
 import { getPreviewThemeId } from "@/core/themes/preview";
 import { getTheme } from "@/themes/registry";
 
 export default async function PublicLayout({ children }: { children: React.ReactNode }) {
-  const [activeThemeId, previewThemeId, settings, sections] = await Promise.all([getActiveThemeId(), getPreviewThemeId(), getSiteSettings(), getPublicSections()]);
+  const [activeThemeId, previewThemeId, settings] = await Promise.all([getActiveThemeId(), getPreviewThemeId(), getSiteSettings()]);
   const theme = getTheme(previewThemeId ?? activeThemeId ?? process.env.NEXT_PUBLIC_THEME_ID);
   const Shell = theme.components.Shell;
   const Header = theme.components.Header ?? SiteHeader;
@@ -18,7 +18,7 @@ export default async function PublicLayout({ children }: { children: React.React
     const items = JSON.parse(settings.navigationItems) as { label: string; url: string; visible: boolean }[];
     customLabels = new Map(items.filter((item) => item.visible && item.label).map((item) => [item.url, item.label]));
   } catch {}
-  const navItems = publicNavigation(sections).filter((item) => item.visible).map((item) => ({
+  const navItems = publicNavigation().filter((item) => item.visible).map((item) => ({
     ...item, label: customLabels.get(item.url) ?? item.label,
   }));
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");

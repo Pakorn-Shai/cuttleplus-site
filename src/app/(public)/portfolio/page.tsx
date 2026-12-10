@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ArrowUpRight, FileText } from "lucide-react";
 import { safeContentUrl } from "@/core/content/safe-url";
 import { getPublicSections } from "@/core/site/sections";
@@ -7,12 +6,20 @@ import { projectStatusLabels } from "@/core/site/sections-schema";
 
 export async function generateMetadata() {
   const { portfolio } = await getPublicSections();
-  return portfolio.published ? { title: `Portfolio · ${portfolio.name}`, description: portfolio.role, alternates: { canonical: "/portfolio" } } : {};
+  return { title: portfolio.published ? `Portfolio · ${portfolio.name}` : "Portfolio", description: portfolio.published ? portfolio.role : "Profile, experience, projects, and selected work.", alternates: { canonical: "/portfolio" } };
 }
 
 export default async function PortfolioPage() {
   const { portfolio } = await getPublicSections();
-  if (!portfolio.published) notFound();
+  if (!portfolio.published) return <div className="container hub-section portfolio">
+    <header className="page-hero"><p className="eyebrow">04 · CREATE</p><h1>Portfolio</h1><p>โปรไฟล์ ประสบการณ์ และผลงานที่ต่อยอดจากความรู้</p></header>
+    <section className="section-empty portfolio-empty" aria-labelledby="portfolio-empty-title">
+      <span className="section-empty-icon"><FileText size={24} aria-hidden="true" /></span>
+      <div><p className="eyebrow">PROFILE · EXPERIENCE · PROJECTS</p><h2 id="portfolio-empty-title">กำลังจัดเตรียมโปรไฟล์และผลงาน</h2>
+        <p>ส่วนนี้จะรวบรวมประสบการณ์ การศึกษา ทักษะ เรซูเม่ และโปรเจกต์ที่คัดเลือกไว้ เนื้อหาจะปรากฏเมื่อเจ้าของตรวจทานและเผยแพร่แล้ว</p>
+      </div>
+    </section>
+  </div>;
   const timeline = [{ title: "ประสบการณ์", items: portfolio.experience }, { title: "การศึกษา", items: portfolio.education }];
   return <div className="container hub-section portfolio">
     <header className="page-hero portfolio-hero"><div>

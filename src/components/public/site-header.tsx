@@ -12,7 +12,7 @@ interface NavItem {
   visible: boolean;
 }
 
-export function SiteHeader({ siteName = "Knowledge Hub", navigationItems }: { siteName?: string; navigationItems?: NavItem[] }) {
+export function SiteHeader({ siteName = "Knowledge & Creation Hub", navigationItems }: { siteName?: string; navigationItems?: NavItem[] }) {
   const [mode, setMode] = useState<ColorMode>("light");
   const [menuOpen, setMenuOpen] = useState(false);
 

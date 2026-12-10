@@ -45,19 +45,18 @@ export interface SiteSettings {
 }
 
 const defaultNavigationItems: NavigationItem[] = [
-  { id: "nav-knowledge", label: "คลังความรู้", url: "/knowledge", type: "page", position: 1, visible: true },
-  { id: "nav-categories", label: "หมวดหมู่", url: "/categories", type: "page", position: 2, visible: true },
-  { id: "nav-tags", label: "แท็ก", url: "/tags", type: "page", position: 3, visible: true },
-  { id: "nav-series", label: "Series", url: "/series", type: "page", position: 4, visible: true },
-  { id: "nav-about", label: "เกี่ยวกับฉัน", url: "/about", type: "page", position: 5, visible: true },
+  { id: "nav-knowledge", label: "Knowledge", url: "/knowledge", type: "page", position: 1, visible: true },
+  { id: "nav-learning", label: "Learning", url: "/learning", type: "page", position: 2, visible: true },
+  { id: "nav-tools", label: "Tools", url: "/tools", type: "page", position: 3, visible: true },
+  { id: "nav-portfolio", label: "Portfolio", url: "/portfolio", type: "page", position: 4, visible: true },
 ];
 
 export const defaultSiteSettings: SiteSettings = {
-  siteName: "Knowledge Hub",
-  siteDescription: "คลังความรู้ส่วนตัวที่เขียนง่าย อ่านสบาย และค้นพบสิ่งที่เคยเรียนรู้ได้เสมอ",
-  footerText: "สร้างไว้เพื่อทบทวนสิ่งที่เรียนรู้",
-  defaultMetaTitle: "Knowledge Hub",
-  defaultMetaDescription: "คลังความรู้ส่วนตัว",
+  siteName: "Knowledge & Creation Hub",
+  siteDescription: "คลังความรู้ บทเรียน เครื่องมือ และผลงานที่ต่อยอดจากสิ่งที่เรียนรู้",
+  footerText: "From Sketch to Reality · Knowledge · Learning · Tools · Portfolio",
+  defaultMetaTitle: "Knowledge & Creation Hub",
+  defaultMetaDescription: "คลังความรู้ บทเรียน เครื่องมือ และผลงาน",
   ogImageUrl: "",
   socialLinks: "[]",
   logoUrl: "",

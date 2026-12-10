@@ -6,14 +6,12 @@ export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  const [contents, categories, tags, series, collections, { learning, tools, portfolio }] = await Promise.all([
+  const [contents, categories, tags, series, collections, { learning, portfolio }] = await Promise.all([
     contentRepository.listPublic(), contentRepository.listCategories(), contentRepository.listPublicTags(),
     contentRepository.listPublicSeries(), contentRepository.listPublicCollections(), getPublicSections(),
   ]);
-  const paths = ["", "/knowledge", "/categories", "/tags", "/series", "/collections", "/search", "/about", "/projects"];
-  if (tools.published) paths.push("/tools", "/tools/typing", "/tools/randomizer", "/tools/quiz-games");
+  const paths = ["", "/knowledge", "/categories", "/tags", "/series", "/collections", "/search", "/about", "/projects", "/learning", "/tools", "/tools/typing", "/tools/randomizer", "/tools/quiz-games", "/portfolio", "/resume", "/contact"];
   if (learning.published) {
-    paths.push("/learning");
     for (const subject of learning.subjects) {
       paths.push(`/learning/${encodeURIComponent(subject.slug)}`);
       for (const course of subject.courses) for (const chapter of course.chapters) {
@@ -21,7 +19,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       }
     }
   }
-  if (portfolio.published) paths.push("/portfolio", ...portfolio.projects.map((item) => `/portfolio/projects/${encodeURIComponent(item.slug)}`));
+  if (portfolio.published) paths.push(...portfolio.projects.map((item) => `/portfolio/projects/${encodeURIComponent(item.slug)}`));
   return [
     ...paths.map((path) => ({ url: `${baseUrl}${path}` })),
     ...categories.map((category) => ({ url: `${baseUrl}/categories/${encodeURIComponent(category.slug)}` })),

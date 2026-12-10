@@ -1,12 +1,14 @@
 import Link from "next/link";
-import type { Route } from "next";
 
-export function SiteFooter({ siteName = "Knowledge Hub", footerText = "สร้างไว้เพื่อทบทวนสิ่งที่เรียนรู้" }: { siteName?: string; footerText?: string }) {
+export function SiteFooter({ siteName = "Knowledge & Creation Hub", footerText = "From Sketch to Reality" }: { siteName?: string; footerText?: string }) {
   return (
     <footer className="public-footer">
       <div className="container footer-grid">
         <span>© {new Date().getFullYear()} {siteName} — {footerText}</span>
-        <span><Link href={"/series" as Route}>Series</Link> · <Link href={"/collections" as Route}>Collections</Link> · <Link href="/about">About</Link> · <Link href="/admin">Admin</Link> · <a href="/sitemap.xml">Sitemap</a></span>
+        <nav className="footer-links" aria-label="เมนูท้ายหน้า">
+          <Link href="/knowledge">Knowledge</Link><Link href="/learning">Learning</Link><Link href="/tools">Tools</Link><Link href="/portfolio">Portfolio</Link>
+          <Link href="/resume">Resume</Link><Link href="/contact">Contact</Link><a href="/sitemap.xml">Sitemap</a>
+        </nav>
       </div>
     </footer>
   );

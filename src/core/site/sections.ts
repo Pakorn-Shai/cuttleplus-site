@@ -16,11 +16,11 @@ export async function getPublicSections() {
   };
 }
 
-export function publicNavigation(sections: Awaited<ReturnType<typeof getPublicSections>>) {
+export function publicNavigation() {
   return [
-    { label: "Knowledge Base", url: "/knowledge", visible: true },
-    { label: "Learning Hub", url: "/learning", visible: sections.learning.published },
-    { label: "Web Tools", url: "/tools", visible: sections.tools.published },
-    { label: "Portfolio", url: "/portfolio", visible: sections.portfolio.published },
+    { label: "Knowledge", url: "/knowledge", visible: true },
+    { label: "Learning", url: "/learning", visible: true },
+    { label: "Tools", url: "/tools", visible: true },
+    { label: "Portfolio", url: "/portfolio", visible: true },
   ] as const;
 }

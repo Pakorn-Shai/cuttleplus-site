@@ -16,7 +16,7 @@ export default async function SubjectPage({ params }: Props) {
   if (!subject) notFound();
 
   return <div className="container hub-section">
-    <header className="page-hero"><Link className="text-link" href="/learning">← Learning Hub</Link><h1>{subject.title}</h1><p>{subject.description}</p></header>
+    <header className="page-hero"><Link className="text-link" href="/learning">← Learning</Link><h1>{subject.title}</h1><p>{subject.description}</p></header>
     {subject.courses.map((course) => <section className="learning-course" key={course.slug}>
       <h2>{course.title}</h2>
       {course.chapters.map((chapter) => <div key={chapter.title} className="learning-chapter">
