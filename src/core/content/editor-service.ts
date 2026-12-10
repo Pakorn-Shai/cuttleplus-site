@@ -85,11 +85,11 @@ export async function listContentRevisions(contentId: string) {
 
 export async function restoreContentRevision(contentId: string, revisionId: string, userId: string) {
   return prisma.$transaction(async (tx) => {
-    const [content, revision, latest] = await Promise.all([
-      tx.content.findUnique({ where: { id: contentId } }),
-      tx.contentRevision.findFirst({ where: { id: revisionId, contentId } }),
-      tx.contentRevision.aggregate({ where: { contentId }, _max: { revisionNumber: true } }),
-    ]);
+    // Interactive transactions share one PostgreSQL connection. Keep queries
+    // on that connection sequential instead of queuing concurrent client.query calls.
+    const content = await tx.content.findUnique({ where: { id: contentId } });
+    const revision = await tx.contentRevision.findFirst({ where: { id: revisionId, contentId } });
+    const latest = await tx.contentRevision.aggregate({ where: { contentId }, _max: { revisionNumber: true } });
     if (!content || !revision) throw new Error("REVISION_NOT_FOUND");
     const currentNumber = latest._max.revisionNumber ?? 0;
     await tx.contentRevision.create({ data: {
@@ -169,10 +169,11 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
     if (input.metadata?.coverMediaId && !await tx.media.findFirst({ where: { id: input.metadata.coverMediaId, mimeType: { startsWith: "image/" } } })) {
       throw new Error("INVALID_COVER");
     }
-    const tags = await Promise.all(tagNames.map((name) => {
+    const tags = [];
+    for (const name of tagNames) {
       const tagSlug = createSlug(name);
-      return tx.tag.upsert({ where: { slug: tagSlug }, update: { name }, create: { name, slug: tagSlug } });
-    }));
+      tags.push(await tx.tag.upsert({ where: { slug: tagSlug }, update: { name }, create: { name, slug: tagSlug } }));
+    }
     const data = {
       title: input.title.trim() || "ไม่มีชื่อ",
       slug,
