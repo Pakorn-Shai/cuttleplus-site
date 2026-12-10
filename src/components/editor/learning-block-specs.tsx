@@ -2,7 +2,9 @@
 
 import { defaultBlockSpecs } from "@blocknote/core";
 import { createReactBlockSpec } from "@blocknote/react";
-import { contentBlockSchema } from "@/core/content/document";
+import { useState } from "react";
+import { blockToPlainText } from "@/core/content/blocks/registry";
+import { contentBlockSchema, parseStructuredEditorBlock } from "@/core/content/document";
 
 const learningPropSchema = { data: { default: "" } } as const;
 
@@ -140,6 +142,31 @@ const embedSpec = createReactBlockSpec(
   },
 )();
 
+function StructuredBlockEditor({ data, update }: { data: string; update: (value: string) => void }) {
+  const [value, setValue] = useState(() => {
+    const block = parseStructuredEditorBlock(data);
+    return block ? JSON.stringify(block, null, 2) : data;
+  });
+  const block = parseStructuredEditorBlock(value);
+  return <div className="native-learning-block" contentEditable={false}>
+    <strong>{block?.type ?? "Structured block"}</strong>
+    {block && <span>{blockToPlainText(block).slice(0, 180)}</span>}
+    <details><summary>แก้ไขข้อมูลบล็อก</summary>
+      <textarea aria-label="ข้อมูลบล็อกแบบ JSON" spellCheck={false} rows={8} value={value} onChange={(event) => {
+        const next = event.target.value;
+        setValue(next);
+        if (parseStructuredEditorBlock(next)) update(next);
+      }} />
+      {!block && <small role="alert">ข้อมูลไม่ตรงกับรูปแบบบล็อก ระบบยังเก็บค่าที่ถูกต้องล่าสุด</small>}
+    </details>
+  </div>;
+}
+
+const structuredSpec = createReactBlockSpec(
+  { type: "structuredBlock", propSchema: learningPropSchema, content: "none" },
+  { render: ({ block, editor }) => <StructuredBlockEditor data={block.props.data} update={(data) => editor.updateBlock(block, { props: { data } })} /> },
+)();
+
 const { quote: _defaultQuote, image: _defaultImage, ...baseBlockSpecs } = defaultBlockSpecs;
 
 export const knowledgeEditorBlockSpecs = {
@@ -152,4 +179,5 @@ export const knowledgeEditorBlockSpecs = {
   quoteBlock: quoteSpec,
   imageBlock: imageSpec,
   embedBlock: embedSpec,
+  structuredBlock: structuredSpec,
 };

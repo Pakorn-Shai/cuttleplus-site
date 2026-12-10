@@ -5,12 +5,14 @@ import { prisma } from "@/lib/prisma";
 import { createSlug } from "./slug";
 import { buildContentArtifacts, createStoredDocument, readerBlocksToEditorBlocks } from "./document";
 import type { ContentBlock } from "./types";
+import { notionMarkdownTitle, readArticleMarkdown } from "@/core/intake/notion-markdown";
 
 interface ImportResult {
   contentId: string;
   slug: string;
   title: string;
   blockCount: number;
+  warnings?: string[];
 }
 
 /**
@@ -21,95 +23,11 @@ export async function importMarkdown(
   markdown: string,
   options: { title?: string; categoryId?: string; status?: string; visibility?: string },
 ): Promise<ImportResult> {
-  const lines = markdown.split("\n");
-  const blocks: ContentBlock[] = [];
-  let title = options.title || "Untitled Import";
-  let excerpt = "";
-  let currentList: string[] = [];
-  let inCodeBlock = false;
-  let codeLanguage = "";
-  let codeContent = "";
-
-  function flushList() {
-    if (currentList.length > 0) {
-      blocks.push({ id: crypto.randomUUID(), type: "list", items: [...currentList] });
-      currentList = [];
-    }
-  }
-
-  function flushCode() {
-    if (inCodeBlock && codeContent) {
-      blocks.push({ id: crypto.randomUUID(), type: "code", language: codeLanguage || "text", code: codeContent.trim() });
-      codeContent = "";
-      inCodeBlock = false;
-      codeLanguage = "";
-    }
-  }
-
-  for (const line of lines) {
-    // Code block
-    if (line.startsWith("```")) {
-      if (inCodeBlock) {
-        flushCode();
-      } else {
-        flushList();
-        inCodeBlock = true;
-        codeLanguage = line.slice(3).trim();
-      }
-      continue;
-    }
-    if (inCodeBlock) {
-      codeContent += line + "\n";
-      continue;
-    }
-
-    // Headings
-    const h2Match = line.match(/^## (.+)/);
-    const h3Match = line.match(/^### (.+)/);
-    if (h2Match) {
-      flushList();
-      blocks.push({ id: crypto.randomUUID(), type: "heading", level: 2, text: h2Match[1].trim() });
-      continue;
-    }
-    if (h3Match) {
-      flushList();
-      blocks.push({ id: crypto.randomUUID(), type: "heading", level: 3, text: h3Match[1].trim() });
-      continue;
-    }
-
-    // H1 becomes title
-    const h1Match = line.match(/^# (.+)/);
-    if (h1Match && !options.title) {
-      title = h1Match[1].trim();
-      continue;
-    }
-
-    // List items
-    const listMatch = line.match(/^[-*] (.+)/);
-    if (listMatch) {
-      currentList.push(listMatch[1].trim());
-      continue;
-    }
-
-    // Empty line
-    if (line.trim() === "") {
-      flushList();
-      continue;
-    }
-
-    // Regular paragraph
-    flushList();
-    blocks.push({ id: crypto.randomUUID(), type: "paragraph", text: line.trim() });
-  }
-
-  flushList();
-  flushCode();
-
-  // Extract excerpt from first paragraph
-  const firstParagraph = blocks.find((b) => b.type === "paragraph");
-  if (firstParagraph && "text" in firstParagraph) {
-    excerpt = firstParagraph.text.slice(0, 300);
-  }
+  const title = options.title || notionMarkdownTitle(markdown, "Untitled Import");
+  const { blocks, warnings } = await readArticleMarkdown(markdown);
+  const firstParagraph = blocks.find((block) => block.type === "paragraph" || block.type === "rich-paragraph");
+  const excerpt = firstParagraph?.type === "paragraph" ? firstParagraph.text.slice(0, 300)
+    : firstParagraph?.spans.map((span) => span.text).join("").slice(0, 300) ?? "";
 
   const artifacts = buildContentArtifacts(blocks);
   const slug = createSlug(title);
@@ -134,7 +52,7 @@ export async function importMarkdown(
     },
   });
 
-  return { contentId: content.id, slug: content.slug, title: content.title, blockCount: blocks.length };
+  return { contentId: content.id, slug: content.slug, title: content.title, blockCount: blocks.length, warnings };
 }
 
 /**

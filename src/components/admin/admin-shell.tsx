@@ -8,7 +8,7 @@ const mainLinks = [
   ["ภาพรวม", "/admin", LayoutDashboard], ["กล่องรับเข้า", "/admin/inbox", Inbox], ["เนื้อหาทั้งหมด", "/admin/content", FileText],
 ] as const;
 const manageLinks = [
-  ["หมวดหมู่", "/admin/categories", FolderTree], ["แท็ก", "/admin/tags", Tags], ["Series", "/admin/series", ListOrdered], ["ชุดความรู้", "/admin/collections", Boxes], ["คลังสื่อ", "/admin/media", Image], ["AI Workspace", "/admin/ai", Sparkles], ["ธีม", "/admin/themes", Palette],
+  ["หมวดหมู่", "/admin/categories", FolderTree], ["แท็ก", "/admin/tags", Tags], ["Series", "/admin/series", ListOrdered], ["ชุดความรู้", "/admin/collections", Boxes], ["คลังสื่อ", "/admin/media", Image], ["AI Workspace", "/admin/ai", Sparkles], ["ธีม", "/admin/themes", Palette], ["หมวดเว็บสาธารณะ", "/admin/sections", Boxes],
 ] as const;
 
 export function AdminShell({ children }: { children: React.ReactNode }) {

@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+export const sampleTableSchema = z.object({
+  type: z.literal("table"),
+  columns: z.array(z.string().trim().min(1).max(200)).min(1).max(20),
+  rows: z.array(z.array(z.union([z.string().max(2000), z.number(), z.boolean(), z.null()])).max(20)).max(100),
+}).refine((table) => table.rows.every((row) => row.length === table.columns.length), "Each row must have one value per column");
+
+const inlineSpanSchema = z.object({
+  text: z.string().max(8000),
+  url: z.string().max(2000).optional(),
+  style: z.enum(["bold", "italic", "code", "strike"]).optional(),
+});
+
 const outputScalarSchema = z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()]);
 
 export const structuredOutputSchema = z.discriminatedUnion("type", [
@@ -9,6 +21,14 @@ export const structuredOutputSchema = z.discriminatedUnion("type", [
 
 export const contentBlockSchema = z.discriminatedUnion("type", [
   z.object({ id: z.string(), type: z.literal("paragraph"), text: z.string() }),
+  z.object({ id: z.string(), type: z.literal("rich-paragraph"), spans: z.array(inlineSpanSchema).min(1).max(200) }),
+  z.object({ id: z.string(), type: z.literal("math"), tex: z.string().trim().min(1).max(2400) }),
+  z.object({ id: z.string(), type: z.literal("diagram"), title: z.string().max(200), steps: z.array(z.string().trim().min(1).max(200)).min(2).max(12) }),
+  z.object({ id: z.string(), type: z.literal("chart"), title: z.string().max(200), unit: z.string().max(24).optional(),
+    points: z.array(z.object({ label: z.string().max(120), value: z.number().min(0).max(1e12) })).min(1).max(20) }),
+  z.object({ id: z.string(), type: z.literal("comparison"), before: z.string().max(10000), after: z.string().max(10000) }),
+  z.object({ id: z.string(), type: z.literal("query-example"), language: z.string().trim().min(1).max(80), code: z.string().trim().min(1).max(25000),
+    input: sampleTableSchema, output: sampleTableSchema, explanation: z.string().trim().min(1).max(4000) }),
   z.object({ id: z.string(), type: z.literal("heading"), level: z.union([z.literal(2), z.literal(3)]), text: z.string() }),
   z.object({ id: z.string(), type: z.literal("callout"), tone: z.enum(["note", "tip", "warning"]), title: z.string(), text: z.string() }),
   z.object({ id: z.string(), type: z.literal("code"), language: z.string(), filename: z.string().optional(), code: z.string() }),
@@ -16,7 +36,7 @@ export const contentBlockSchema = z.discriminatedUnion("type", [
   z.object({ id: z.string(), type: z.literal("quote"), text: z.string(), attribution: z.string().optional() }),
   z.object({ id: z.string(), type: z.literal("image"), src: z.string(), alt: z.string(), caption: z.string().optional(), width: z.number().optional(), height: z.number().optional() }),
   z.object({ id: z.string(), type: z.literal("embed"), url: z.string(), embedType: z.enum(["youtube", "vimeo", "other"]), caption: z.string().optional() }),
-  z.object({ id: z.string(), type: z.literal("list"), items: z.array(z.string()) }),
+  z.object({ id: z.string(), type: z.literal("list"), items: z.array(z.string()), ordered: z.boolean().optional() }),
   z.object({
     id: z.string(), type: z.literal("executable-code"), language: z.enum(["sql", "javascript"]),
     dialect: z.enum(["duckdb", "sqlite", "tsql", "tsql-compatible"]).optional(),

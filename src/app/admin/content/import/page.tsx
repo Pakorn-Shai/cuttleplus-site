@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Upload } from "lucide-react";
 import { getEditorTaxonomyOptions } from "@/core/content/editor-service";
+import { NotionImportForm } from "@/components/admin/notion-import-form";
 import { importMarkdownAction } from "../actions";
 
 export default async function ImportContentPage({ searchParams }: { searchParams: Promise<{ result?: string }> }) {
@@ -15,6 +16,8 @@ export default async function ImportContentPage({ searchParams }: { searchParams
       <Link className="secondary-button" href="/admin/content">กลับไปหน้ารายการ</Link>
     </header>
 
+    <NotionImportForm />
+
     {query.result === "invalid" && <p className="admin-notice error" role="alert">กรุณาใส่เนื้อหา Markdown ก่อนส่ง</p>}
 
     <form className="import-markdown-form" action={importMarkdownAction}>
@@ -27,7 +30,7 @@ export default async function ImportContentPage({ searchParams }: { searchParams
           placeholder={"# ชื่อบทความ\n\n## หัวข้อรอง\n\nเนื้อหาย่อหน้าแรก...\n\n- รายการที่ 1\n- รายการที่ 2\n\n```js\nconsole.log(\"hello\");\n```"}
           required
         />
-        <p className="import-hint">รองรับ H1 (ชื่อบทความ), H2/H3, ย่อหน้า, code block, และรายการ</p>
+        <p className="import-hint">รองรับชื่อเรื่อง หัวข้อ ย่อหน้า โค้ด รูป ตาราง ลิงก์ และรายการ</p>
       </div>
 
       <div className="import-grid">

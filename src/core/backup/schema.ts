@@ -17,6 +17,7 @@ export const backupDataSchema = z.object({
   contentRelations: z.array(rowSchema),
   sources: z.array(rowSchema),
   revisions: z.array(rowSchema),
+  agentRequests: z.array(rowSchema).default([]),
   aiJobs: z.array(rowSchema),
   aiSuggestions: z.array(rowSchema),
   themeActivations: z.array(rowSchema),

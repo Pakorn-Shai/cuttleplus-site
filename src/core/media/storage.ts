@@ -1,9 +1,9 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import type { AllowedImageType } from "./validation";
 
 export interface StoredObject {
@@ -15,6 +15,7 @@ export interface StoredObject {
 
 interface StorageAdapter {
   put(objectKey: string, body: Uint8Array, contentType: AllowedImageType): Promise<StoredObject>;
+  get(objectKey: string): Promise<Uint8Array>;
   delete(objectKey: string): Promise<void>;
 }
 
@@ -27,6 +28,12 @@ class LocalStorageAdapter implements StorageAdapter {
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, body, { flag: "wx" });
     return { provider: "local", bucket: "public/uploads", objectKey, publicUrl: `/uploads/${objectKey}` };
+  }
+
+  async get(objectKey: string) {
+    const target = path.resolve(this.root, objectKey);
+    if (!target.startsWith(`${this.root}${path.sep}`)) throw new Error("INVALID_OBJECT_KEY");
+    return readFile(target);
   }
 
   async delete(objectKey: string) {
@@ -55,6 +62,12 @@ class S3StorageAdapter implements StorageAdapter {
     return { provider: "s3", bucket: this.config.bucket, objectKey, publicUrl: `${this.config.publicBaseUrl.replace(/\/$/, "")}/${objectKey}` };
   }
 
+  async get(objectKey: string) {
+    const object = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: objectKey }));
+    if (!object.Body) throw new Error("MEDIA_NOT_FOUND");
+    return object.Body.transformToByteArray();
+  }
+
   async delete(objectKey: string) {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: objectKey }));
   }
@@ -76,4 +89,55 @@ export function getStorageAdapter(provider?: string): StorageAdapter {
 export function createMediaObjectKey(mimeType: AllowedImageType, now = new Date()) {
   const extension: Record<AllowedImageType, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
   return `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}.${extension[mimeType]}`;
+}
+
+const privateRoot = path.join(process.cwd(), ".private-media");
+
+function privatePath(objectKey: string) {
+  const target = path.resolve(privateRoot, objectKey);
+  if (!target.startsWith(`${privateRoot}${path.sep}`)) throw new Error("INVALID_OBJECT_KEY");
+  return target;
+}
+
+export function getProtectedStorage(provider = process.env.NODE_ENV === "production" || process.env.STORAGE_PRIVATE_BUCKET ? "protected-s3" : "protected-local") {
+  if (provider === "protected-local") {
+    if (process.env.NODE_ENV === "production") throw new Error("PRIVATE_STORAGE_NOT_CONFIGURED");
+    return {
+      provider,
+      bucket: "protected-local",
+      async put(key: string, bytes: Uint8Array) {
+        const target = privatePath(key);
+        await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+        await writeFile(target, bytes, { flag: "wx", mode: 0o600 });
+      },
+      async get(key: string) { return readFile(privatePath(key)); },
+      async delete(key: string) { await unlink(privatePath(key)).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; }); },
+    };
+  }
+  const bucket = process.env.STORAGE_PRIVATE_BUCKET;
+  const accessKeyId = process.env.STORAGE_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.STORAGE_SECRET_ACCESS_KEY;
+  if (provider !== "protected-s3" || !bucket || bucket === process.env.STORAGE_BUCKET || !accessKeyId || !secretAccessKey) {
+    throw new Error("PRIVATE_STORAGE_NOT_CONFIGURED");
+  }
+  const client = new S3Client({
+    region: process.env.STORAGE_REGION ?? "auto",
+    endpoint: process.env.STORAGE_ENDPOINT,
+    forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === "true",
+    credentials: { accessKeyId, secretAccessKey },
+  });
+  return {
+    provider, bucket,
+    async put(key: string, bytes: Uint8Array, mimeType: string) {
+      await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentType: mimeType, CacheControl: "private, no-store", IfNoneMatch: "*" }));
+    },
+    async get(key: string) {
+      const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      if (!object.Body) throw new Error("MEDIA_NOT_FOUND");
+      return object.Body.transformToByteArray();
+    },
+    async delete(key: string) {
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+  };
 }
