@@ -5,40 +5,39 @@ import { CalendarDays, CheckCircle2, ChevronRight, Clock, ExternalLink, LinkIcon
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { ArticleReader } from "@/components/public/article-reader";
 import { contentRepository } from "@/core/content/repository";
+import { safeContentUrl } from "@/core/content/safe-url";
 import { getSiteSettings } from "@/core/site/settings";
 
 type Props = { params: Promise<{ slug: string }> };
 
 export const dynamicParams = true;
 
-export async function generateStaticParams() {
-  return (await contentRepository.listPublishedRoutes()).map(({ slug }) => ({ slug }));
-}
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const content = await contentRepository.findPublicBySlug((await params).slug);
   if (!content) return { title: "ไม่พบบทความ" };
   const settings = await getSiteSettings();
   return {
-    title: `${content.title} — ${settings.siteName}`,
-    description: content.excerpt,
+    title: content.seoTitle || `${content.title} — ${settings.siteName}`,
+    description: content.seoDescription || content.excerpt,
     alternates: { canonical: `/knowledge/${content.slug}` },
     robots: content.visibility === "unlisted" ? { index: false, follow: false } : undefined,
     openGraph: {
       type: "article",
       title: content.title,
-      description: content.excerpt,
+      description: content.seoDescription || content.excerpt,
       publishedTime: content.publishedAt,
       modifiedTime: content.updatedAt,
       siteName: settings.siteName,
-      ...(settings.ogImageUrl ? { images: [{ url: settings.ogImageUrl, width: 1200, height: 630, alt: content.title }] } : {}),
+      ...(content.cover || settings.ogImageUrl ? { images: [{ url: content.cover?.url || settings.ogImageUrl, alt: content.cover?.alt || content.title }] } : {}),
       tags: content.tags,
     },
     twitter: {
       card: "summary_large_image",
       title: content.title,
-      description: content.excerpt,
-      ...(settings.ogImageUrl ? { images: [settings.ogImageUrl] } : {}),
+      description: content.seoDescription || content.excerpt,
+      ...(content.cover || settings.ogImageUrl ? { images: [content.cover?.url || settings.ogImageUrl] } : {}),
     },
   };
 }
@@ -94,9 +93,13 @@ export default async function ArticlePage({ params }: Props) {
     <aside className="article-toc"><h2>สารบัญ</h2>{content.headings.map((heading) => <a className={`toc-level-${heading.level}`} href={`#${heading.id}`} key={heading.id}>{heading.text}</a>)}</aside>
     <div className="article-main">
       <nav className="breadcrumbs" aria-label="เส้นทาง"><Link href="/">หน้าแรก</Link><ChevronRight size={12} /><Link href="/knowledge">คลังความรู้</Link><ChevronRight size={12} /><span>{content.category.name}</span></nav>
-      <header className="article-header"><span className="pill">{content.type}</span><h1>{content.title}</h1><p className="article-excerpt">{content.excerpt}</p><div className="tag-row">{content.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div><div className="article-meta"><span><UserRound size={13} /> {settings.siteName}</span><span><CalendarDays size={13} /> อัปเดต {content.updatedAt}</span><span><Clock size={13} /> อ่าน {content.readingTime} นาที</span></div></header>
+      <header className="article-header"><span className="pill">{content.type}</span><h1>{content.title}</h1><p className="article-excerpt">{content.subtitle || content.excerpt}</p><div className="tag-row">{content.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div><div className="article-meta"><span><UserRound size={13} /> {settings.siteName}</span>{content.publishedAt && <span><CalendarDays size={13} /> เผยแพร่ <time dateTime={content.publishedAt}>{content.publishedAt}</time></span>}<span><Clock size={13} /> อ่าน {content.readingTime} นาที</span></div></header>
+      {content.cover && <figure className="article-figure article-cover">
+        {/* eslint-disable-next-line @next/next/no-img-element -- Covers also use the access-controlled media route. */}
+        <img src={content.cover.url} alt={content.cover.alt} fetchPriority="high" />
+      </figure>}
       <ArticleReader blocks={content.blocks} />
-      {content.sources && content.sources.length > 0 && <section className="article-sources"><h2>แหล่งอ้างอิง</h2><ul>{content.sources.map((source) => <li key={source.id}><span className="source-status">{source.verified ? <CheckCircle2 size={14} /> : <LinkIcon size={14} />}</span><div><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url} <ExternalLink size={12} /></a>{source.author && <span className="source-meta">{source.author}{source.publisher && ` · ${source.publisher}`}</span>}{source.note && <span className="source-note">{source.note}</span>}</div></li>)}</ul></section>}
+      {content.sources && content.sources.length > 0 && <section className="article-sources"><h2>แหล่งอ้างอิง</h2><ul>{content.sources.map((source) => <li key={source.id}><span className="source-status">{source.verified ? <CheckCircle2 size={14} /> : <LinkIcon size={14} />}</span><div><a href={safeContentUrl(source.url)} target="_blank" rel="noopener noreferrer">{source.title || source.url} <ExternalLink size={12} /></a>{source.author && <span className="source-meta">{source.author}{source.publisher && ` · ${source.publisher}`}</span>}{source.note && <span className="source-note">{source.note}</span>}</div></li>)}</ul></section>}
       {content.relatedContent && content.relatedContent.length > 0 && <section className="article-related"><h2>เนื้อหาที่เกี่ยวข้อง</h2><ul>{content.relatedContent.map((related) => <li key={related.id}><span className="relation-type">{related.relationType}</span><Link href={`/knowledge/${related.slug}`}>{related.title}</Link></li>)}</ul></section>}
       {seriesNavigation && <section className="article-series-nav"><header><small>Series · บทที่ {seriesNavigation.position}/{seriesNavigation.total}</small><Link href={`/series/${seriesNavigation.slug}` as Route}>{seriesNavigation.name}</Link></header><nav aria-label={`บทก่อนหน้าและถัดไปใน ${seriesNavigation.name}`}>{seriesNavigation.previous ? <Link href={`/knowledge/${seriesNavigation.previous.slug}` as Route}><small>← บทก่อนหน้า</small>{seriesNavigation.previous.title}</Link> : <span />}{seriesNavigation.next && <Link href={`/knowledge/${seriesNavigation.next.slug}` as Route}><small>บทถัดไป →</small>{seriesNavigation.next.title}</Link>}</nav></section>}
       {content.publishedAt && content.updatedAt !== content.publishedAt && <div className="article-revision-notice"><small>📝 อัปเดตล่าสุด {content.updatedAt}</small></div>}

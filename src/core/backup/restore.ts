@@ -26,6 +26,7 @@ export type BackupTableKey = keyof SiteBackup["data"];
 
 /** Deletion order: children before parents so FK constraints never fire. */
 const DELETE_ORDER: readonly BackupTableKey[] = [
+  "agentRequests",
   "aiSuggestions",
   "aiJobs",
   "revisions",
@@ -66,6 +67,7 @@ const INSERT_ORDER: readonly BackupTableKey[] = [
   "revisions",
   "aiJobs",
   "aiSuggestions",
+  "agentRequests",
   "themeActivations",
   "siteSettings",
   "slugRedirects",
@@ -81,13 +83,14 @@ const DATE_FIELDS: Record<BackupTableKey, readonly string[]> = {
   series: ["createdAt", "updatedAt"],
   collections: ["createdAt", "updatedAt"],
   media: ["createdAt", "updatedAt"],
-  contents: ["publishedAt", "scheduledAt", "createdAt", "updatedAt", "deletedAt"],
+  contents: ["importTargetUpdatedAt", "publishedAt", "scheduledAt", "createdAt", "updatedAt", "deletedAt"],
   contentTags: [],
   seriesItems: [],
   collectionItems: [],
   contentRelations: ["createdAt"],
   sources: ["publishedAt", "accessedAt", "createdAt"],
   revisions: ["createdAt"],
+  agentRequests: ["createdAt"],
   aiJobs: ["createdAt", "completedAt"],
   aiSuggestions: ["createdAt", "reviewedAt"],
   themeActivations: ["activatedAt", "updatedAt"],
@@ -111,6 +114,7 @@ const TABLE_LABELS: Record<BackupTableKey, string> = {
   contentRelations: "Relations",
   sources: "Sources",
   revisions: "Revisions",
+  agentRequests: "Agent requests",
   aiJobs: "AI jobs",
   aiSuggestions: "AI suggestions",
   themeActivations: "Theme activations",
@@ -254,6 +258,7 @@ async function countTable(table: BackupTableKey): Promise<number> {
     case "contentRelations": return prisma.contentRelation.count();
     case "sources": return prisma.source.count();
     case "revisions": return prisma.contentRevision.count();
+    case "agentRequests": return prisma.agentRequest.count();
     case "aiJobs": return prisma.aIJob.count();
     case "aiSuggestions": return prisma.aISuggestion.count();
     case "themeActivations": return prisma.themeActivation.count();
@@ -341,6 +346,7 @@ async function deleteAll(tx: Parameters<Parameters<typeof prisma.$transaction>[0
   for (const table of DELETE_ORDER) {
     switch (table) {
       case "aiSuggestions": await tx.aISuggestion.deleteMany(); break;
+      case "agentRequests": await tx.agentRequest.deleteMany(); break;
       case "aiJobs": await tx.aIJob.deleteMany(); break;
       case "revisions": await tx.contentRevision.deleteMany(); break;
       case "sources": await tx.source.deleteMany(); break;
@@ -438,6 +444,10 @@ async function insertAll(
         break;
       case "revisions":
         if (rows.length) await tx.contentRevision.createMany({ data: rows as never[] });
+        count = rows.length;
+        break;
+      case "agentRequests":
+        if (rows.length) await tx.agentRequest.createMany({ data: rows as never[] });
         count = rows.length;
         break;
       case "aiJobs":

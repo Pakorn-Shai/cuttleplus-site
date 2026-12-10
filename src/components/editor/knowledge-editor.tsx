@@ -11,7 +11,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { EditorContentType, EditorDraft, EditorTaxonomyOptions, LearningBlock } from "@/core/content/editor-service";
+import type { ArticleMetadata, EditorContentType, EditorDraft, EditorTaxonomyOptions, LearningBlock } from "@/core/content/editor-service";
 import { learningBlockToEditorBlock, learningBlocksFromEditorBlocks } from "@/core/content/document";
 import { createLearningBlock } from "@/core/content/learning-blocks";
 import { ExecutableCodeAuthoring } from "./executable-code-authoring";
@@ -47,6 +47,8 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
   const editor = useCreateBlockNote({ schema: editorSchema, initialContent: ((initialDraft?.editorBlocks as PartialBlock[]) ?? initialContent) as never });
   const [status, setStatus] = useState<"unsaved" | "saved" | "saving" | "error">(initialDraft ? "saved" : "unsaved");
   const [errorMessage, setErrorMessage] = useState("");
+  const version = useRef(initialDraft?.updatedAt);
+  const [metadata, setMetadata] = useState<ArticleMetadata>(initialDraft?.metadata ?? { sources: [] });
   const [contentId, setContentId] = useState(initialDraft?.id);
   const [title, setTitle] = useState(initialDraft?.title ?? "บทความใหม่ที่กำลังเรียนรู้");
   const [slug, setSlug] = useState(initialDraft?.slug ?? "บทความใหม่ที่กำลังเรียนรู้");
@@ -58,8 +60,10 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
   const [learningBlocks, setLearningBlocks] = useState<LearningBlock[]>(initialDraft?.learningBlocks ?? []);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saving = useRef(false);
-  const stateRef = useRef({ contentId, title, slug, excerpt, categorySlug, tags, visibility, contentType, learningBlocks });
-  stateRef.current = { contentId, title, slug, excerpt, categorySlug, tags, visibility, contentType, learningBlocks };
+  const stateRef = useRef({ contentId, title, slug, excerpt, categorySlug, tags, visibility, contentType, learningBlocks, metadata });
+  useEffect(() => {
+    stateRef.current = { contentId, title, slug, excerpt, categorySlug, tags, visibility, contentType, learningBlocks, metadata };
+  }, [contentId, title, slug, excerpt, categorySlug, tags, visibility, contentType, learningBlocks, metadata]);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
@@ -132,26 +136,49 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
           visibility: current.visibility,
           contentType: current.contentType,
           editorBlocks: editor.document,
+          expectedVersion: version.current,
+          metadata: {
+            ...current.metadata,
+            sources: current.metadata.sources?.filter((source) => source.url.trim()).map((source) => ({ url: source.url.trim(), title: source.title.trim() })),
+          },
           learningBlocks: current.learningBlocks,
           createRevision,
         }),
       });
-      if (response.status === 401) { window.location.href = "/login"; return; }
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null) as { error?: string } | null;
-        setErrorMessage(payload?.error === "Slug already exists" ? "Slug นี้ถูกใช้งานแล้ว กรุณาเปลี่ยน slug" : payload?.error === "Untrusted origin" ? "โดเมน Preview ยังไม่ได้รับอนุญาต กรุณาตรวจ Environment Variables" : payload?.error === "Sensitive data detected in learning block" ? "พบ credential, secret หรือ private network identifier ใน Learning Block กรุณานำออกก่อนบันทึก" : "บันทึกไม่สำเร็จ กรุณาลองใหม่");
+      if (response.status === 401) {
+        setErrorMessage("เซสชันหมดอายุ เปิดหน้าเข้าสู่ระบบในแท็บใหม่แล้วลองบันทึกอีกครั้ง");
         setStatus("error");
         return;
       }
-      const saved = await response.json() as { id: string; slug: string };
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null) as { error?: string } | null;
+        setErrorMessage(payload?.error === "Draft changed since it was opened" ? "บทความถูกแก้จากหน้าต่างอื่น กรุณาคัดลอกงานที่ยังไม่บันทึกก่อนเปิดฉบับล่าสุด" : payload?.error === "Slug already exists" ? "Slug นี้ถูกใช้งานแล้ว กรุณาเปลี่ยน slug" : payload?.error === "Untrusted origin" ? "โดเมน Preview ยังไม่ได้รับอนุญาต กรุณาตรวจ Environment Variables" : payload?.error === "Sensitive data detected in learning block" ? "พบ credential, secret หรือ private network identifier ใน Learning Block กรุณานำออกก่อนบันทึก" : "บันทึกไม่สำเร็จ กรุณาลองใหม่");
+        setStatus("error");
+        return;
+      }
+      const saved = await response.json() as { id: string; slug: string; updatedAt: string };
+      version.current = saved.updatedAt;
       stateRef.current.contentId = saved.id;
       setContentId(saved.id);
-      setSlug(saved.slug);
+      if (stateRef.current.slug === current.slug) setSlug(saved.slug);
       setStatus("saved");
       if (isNew) router.replace(`/admin/content/${saved.id}/edit` as Route);
+    } catch {
+      setStatus("error");
+      setErrorMessage("เชื่อมต่อระบบบันทึกไม่สำเร็จ กรุณาลองใหม่");
     } finally {
       saving.current = false;
     }
+  }
+
+  function changeMetadata(patch: Partial<ArticleMetadata>) {
+    setMetadata((current) => ({ ...current, ...patch }));
+    scheduleSave();
+  }
+
+  function changeSource(index: number, patch: Partial<{ url: string; title: string }>) {
+    const sources = (metadata.sources ?? []).map((source, current) => current === index ? { ...source, ...patch } : source);
+    changeMetadata({ sources });
   }
 
   const statusText = status === "unsaved" ? "กรอกข้อมูลแล้วกดสร้างบทความ" : status === "saving" ? "กำลังบันทึก..." : status === "error" ? errorMessage || "บันทึกไม่สำเร็จ" : "บันทึกแล้วใน Database";
@@ -181,6 +208,22 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
         <div className="meta-field"><label>หมวดหมู่</label><select value={categorySlug} onChange={(event) => { setCategorySlug(event.target.value); scheduleSave(); }}><option value="">ยังไม่กำหนด</option>{taxonomy.categories.map((category) => <option value={category.slug} key={category.slug}>{category.name}</option>)}</select></div>
         <div className="meta-field"><label>Tags</label><input value={tags} list="known-tags" onChange={(event) => { setTags(event.target.value); scheduleSave(); }} placeholder="คั่นแต่ละ tag ด้วย comma" /><datalist id="known-tags">{taxonomy.tags.map((tag) => <option value={tag} key={tag} />)}</datalist></div>
         <div className="meta-field"><label>Excerpt</label><textarea value={excerpt} onChange={(event) => { setExcerpt(event.target.value); scheduleSave(); }} placeholder="คำอธิบายสั้นสำหรับหน้า Library" /></div>
+        <label className="meta-field">ชื่อรอง<input value={metadata.subtitle ?? ""} maxLength={300} onChange={(event) => changeMetadata({ subtitle: event.target.value })} /></label>
+        <label className="meta-field">ภาพปก<select value={metadata.coverMediaId ?? ""} onChange={(event) => changeMetadata({ coverMediaId: event.target.value })}>
+          <option value="">ไม่มีภาพปก</option>
+          {metadata.coverMediaId && !taxonomy.covers.some((item) => item.id === metadata.coverMediaId) && <option value={metadata.coverMediaId}>ภาพปกปัจจุบัน</option>}
+          {taxonomy.covers.map((item) => <option key={item.id} value={item.id}>{item.fileName}</option>)}
+        </select></label>
+        <details className="editor-metadata"><summary>SEO และแหล่งอ้างอิง</summary>
+          <label className="meta-field">ชื่อสำหรับค้นหา<input value={metadata.seoTitle ?? ""} maxLength={120} onChange={(event) => changeMetadata({ seoTitle: event.target.value })} /></label>
+          <label className="meta-field">คำอธิบายสำหรับค้นหา<textarea value={metadata.seoDescription ?? ""} maxLength={250} onChange={(event) => changeMetadata({ seoDescription: event.target.value })} /></label>
+          {(metadata.sources ?? []).map((source, index) => <fieldset key={index} className="editor-source">
+            <label>ชื่อแหล่งอ้างอิง<input value={source.title} maxLength={300} onChange={(event) => changeSource(index, { title: event.target.value })} /></label>
+            <label>URL<input type="url" value={source.url} maxLength={2000} onChange={(event) => changeSource(index, { url: event.target.value })} /></label>
+            <button className="secondary-button" type="button" onClick={() => changeMetadata({ sources: metadata.sources?.filter((_, i) => i !== index) })}>นำออก</button>
+          </fieldset>)}
+          {(metadata.sources?.length ?? 0) < 30 && <button className="secondary-button" type="button" onClick={() => changeMetadata({ sources: [...(metadata.sources ?? []), { url: "", title: "" }] })}>เพิ่มแหล่งอ้างอิง</button>}
+        </details>
         <div className="meta-field"><label>Visibility</label><select value={visibility} onChange={(event) => { setVisibility(event.target.value as EditorDraft["visibility"]); scheduleSave(); }}><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></div>
         <div className="ai-box"><strong><Sparkles size={13} /> AI Assistant</strong><p>AI จะสร้าง Suggested Version แยกจากต้นฉบับ และต้องผ่าน Diff ก่อนยอมรับ</p>{contentId ? <Link className="secondary-button" href={`/admin/ai?contentId=${contentId}` as Route}>ให้ AI ช่วยปรับ</Link> : <button className="secondary-button" type="button" disabled>สร้างบทความก่อนใช้ AI</button>}</div>
       </aside>

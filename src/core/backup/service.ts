@@ -7,7 +7,7 @@ export async function createSiteBackup(): Promise<SiteBackup> {
   const [
     users, categories, tags, tagAliases, series, collections, media, contents,
     contentTags, seriesItems, collectionItems, contentRelations, sources, revisions,
-    aiJobs, aiSuggestions, themeActivations, siteSettings, slugRedirects, auditLogs,
+    agentRequests, aiJobs, aiSuggestions, themeActivations, siteSettings, slugRedirects, auditLogs,
   ] = await Promise.all([
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.category.findMany({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] }),
@@ -23,6 +23,7 @@ export async function createSiteBackup(): Promise<SiteBackup> {
     prisma.contentRelation.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.source.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.contentRevision.findMany({ orderBy: [{ contentId: "asc" }, { revisionNumber: "asc" }] }),
+    prisma.agentRequest.findMany({ orderBy: [{ agentId: "asc" }, { requestKey: "asc" }] }),
     prisma.aIJob.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.aISuggestion.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.themeActivation.findMany({ orderBy: { activatedAt: "asc" } }),
@@ -34,7 +35,7 @@ export async function createSiteBackup(): Promise<SiteBackup> {
   const serializableData = JSON.parse(JSON.stringify({
     users, categories, tags, tagAliases, series, collections, media, contents,
     contentTags, seriesItems, collectionItems, contentRelations, sources, revisions,
-    aiJobs, aiSuggestions, themeActivations, siteSettings, slugRedirects, auditLogs,
+    agentRequests, aiJobs, aiSuggestions, themeActivations, siteSettings, slugRedirects, auditLogs,
   })) as SiteBackup["data"];
   const counts = Object.fromEntries(Object.entries(serializableData).map(([key, rows]) => [key, rows.length]));
   return siteBackupSchema.parse({

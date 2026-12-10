@@ -3,7 +3,8 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { blocksPlainText, buildContentArtifacts, parseStoredDocument } from "./document";
-import type { CategorySummary, CollectionDetail, CollectionSummary, ContentKind, ContentStatus, KnowledgeContent, RelatedContentSummary, SeriesDetail, SeriesNavigation, SourceSummary, SeriesSummary, TagSummary } from "./types";
+import { mediaUrl } from "@/core/media/urls";
+import type { ArticleCardContent, CategorySummary, CollectionDetail, CollectionSummary, ContentKind, ContentStatus, KnowledgeContent, RelatedContentSummary, SeriesDetail, SeriesNavigation, SourceSummary, SeriesSummary, TagSummary } from "./types";
 
 export type SearchSort = "relevance" | "updated";
 
@@ -39,18 +40,79 @@ export interface ContentRepository {
   findRelatedTags(currentTagSlug: string): Promise<TagSummary[]>;
 }
 
-const contentInclude = {
-  category: true,
-  tags: { include: { tag: true } },
-  sources: true,
-  outgoingRelations: { include: { targetContent: { select: { id: true, title: true, slug: true } } } },
-} satisfies Prisma.ContentInclude;
-
 const publicContentWhere = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   deletedAt: null,
 } satisfies Prisma.ContentWhereInput;
+
+const articleCardInclude = {
+  category: true,
+  coverMedia: true,
+  seriesItems: {
+    where: { series: { visibility: "PUBLIC" } },
+    include: { series: true },
+    orderBy: { seriesId: "asc" },
+    take: 1,
+  },
+} satisfies Prisma.ContentInclude;
+
+const contentInclude = {
+  ...articleCardInclude,
+  tags: { include: { tag: true } },
+  sources: true,
+  outgoingRelations: {
+    where: { targetContent: publicContentWhere },
+    include: { targetContent: { select: { id: true, title: true, slug: true } } },
+  },
+} satisfies Prisma.ContentInclude;
+
+export async function listArticleCards(filters: { query: string; category: string; series: string; page: number }) {
+  const tokens = filters.query.trim().split(/\s+/u).filter(Boolean).slice(0, 12);
+  const where: Prisma.ContentWhereInput = {
+    ...publicContentWhere,
+    ...(filters.category === "uncategorized" ? { categoryId: null } : filters.category ? { category: { slug: filters.category } } : {}),
+    ...(filters.series ? { seriesItems: { some: { series: { slug: filters.series, visibility: "PUBLIC" } } } } : {}),
+    AND: tokens.map((token) => {
+      const match = { contains: token.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
+      return { OR: [{ title: match }, { excerpt: match }, { plainText: match }] };
+    }),
+  };
+  const pageSize = 12;
+  return prisma.$transaction(async (tx) => {
+    const total = await tx.content.count({ where });
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(pages, Math.max(1, filters.page));
+    const rows = await tx.content.findMany({
+      where,
+      select: {
+        id: true, title: true, slug: true, excerpt: true, readingTime: true, publishedAt: true,
+        category: articleCardInclude.category, coverMedia: articleCardInclude.coverMedia,
+        seriesItems: filters.series ? {
+          ...articleCardInclude.seriesItems,
+          where: { series: { slug: filters.series, visibility: "PUBLIC" } },
+        } : articleCardInclude.seriesItems,
+      },
+      orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+    });
+    return { cards: rows.map(mapArticleCard), page, pages, total };
+  }, { isolationLevel: "RepeatableRead" });
+}
+
+function mapArticleCard(row: Pick<ContentRecord, "id" | "slug" | "title" | "excerpt" | "category" | "coverMedia" | "seriesItems" | "readingTime" | "publishedAt">): ArticleCardContent {
+  const series = row.seriesItems[0]?.series;
+  const coverUrl = row.coverMedia && mediaUrl(row.coverMedia);
+  return {
+    id: row.id, slug: row.slug, title: row.title, excerpt: row.excerpt ?? "",
+    category: { name: row.category?.name ?? "ยังไม่จัดหมวด", color: row.category?.color ?? "#71717f" },
+    readingTime: row.readingTime,
+    publishedAt: row.publishedAt?.toISOString().slice(0, 10),
+    cover: coverUrl ? { url: coverUrl, alt: row.coverMedia?.altText ?? "" } : undefined,
+    series: series ? { name: series.name, slug: series.slug } : undefined,
+  };
+}
 
 type ContentRecord = Prisma.ContentGetPayload<{ include: typeof contentInclude }>;
 
@@ -431,6 +493,10 @@ function generateSnippet(text: string, tokens: string[]): string {
 function mapContent(content: ContentRecord): KnowledgeContent {
   const artifacts = buildContentArtifacts(parseStoredDocument(content.contentJson).readerBlocks);
   return {
+    ...mapArticleCard(content),
+    subtitle: content.subtitle ?? undefined,
+    seoTitle: content.seoTitle ?? undefined,
+    seoDescription: content.seoDescription ?? undefined,
     id: content.id,
     title: content.title,
     slug: content.slug,
@@ -459,6 +525,7 @@ function mapContent(content: ContentRecord): KnowledgeContent {
 
 function mapStatus(status: ContentRecord["status"]): ContentStatus {
   if (status === "INBOX") return "inbox";
+  if (status === "IN_REVIEW" || status === "READY") return "in_review";
   if (status === "SCHEDULED") return "scheduled";
   if (status === "PUBLISHED") return "published";
   if (status === "ARCHIVED" || status === "DELETED") return "archived";

@@ -46,7 +46,7 @@ export function parseStoredDocument(value: unknown): StoredContentDocument {
 }
 
 type EditorInline = { type?: string; text?: string };
-type EditorBlock = { id?: string; type?: string; props?: Record<string, unknown>; content?: EditorInline[] | string; children?: EditorBlock[] };
+type EditorBlock = { id?: string; type?: string; props?: Record<string, unknown>; content?: EditorInline[] | string | { type: "tableContent"; rows: { cells: (EditorInline[] | { content: EditorInline[] })[] }[] }; children?: EditorBlock[] };
 
 function learningBlockFromEditor(block: EditorBlock): LearningBlock | null {
   if (block.type !== "executableCode" && block.type !== "formulaExample" && block.type !== "automationScript") return null;
@@ -72,11 +72,19 @@ export function learningBlockToEditorBlock(block: LearningBlock) {
 export function mergeLearningBlocksIntoEditorBlocks(editorBlocks: unknown[], readerBlocks: ContentBlock[]) {
   const learningBlocks = readerBlocks.filter((block): block is LearningBlock => block.type === "executable-code" || block.type === "formula-example" || block.type === "automation-script");
   const learningIds = new Set(learningBlocks.map((block) => block.id));
-  const withoutLegacyRepresentations = editorBlocks.filter((raw) => {
+  const replacements = new Map(learningBlocks.map((block) => [block.id, block]));
+  const merged = editorBlocks.flatMap((raw) => {
     const block = raw as EditorBlock;
-    return !learningBlockFromEditor(block) && (!block.id || !learningIds.has(block.id));
+    const existing = learningBlockFromEditor(block);
+    const id = existing?.id ?? block.id;
+    const replacement = id && replacements.get(id);
+    if (replacement) {
+      replacements.delete(replacement.id);
+      return [learningBlockToEditorBlock(replacement)];
+    }
+    return existing || (id && learningIds.has(id)) ? [] : [raw];
   });
-  return [...withoutLegacyRepresentations, ...learningBlocks.map(learningBlockToEditorBlock)];
+  return [...merged, ...Array.from(replacements.values(), learningBlockToEditorBlock)];
 }
 
 function editorText(block: EditorBlock): string {
@@ -97,14 +105,22 @@ function deepText(block: EditorBlock): string {
 export function editorBlocksToReaderBlocks(value: unknown[]): ContentBlock[] {
   const result: ContentBlock[] = [];
   const listItems: string[] = [];
+  let listOrdered = false;
 
   const flushList = () => {
     if (!listItems.length) return;
-    result.push({ id: `list-${result.length}`, type: "list", items: listItems.splice(0) });
+    result.push({ id: `list-${result.length}`, type: "list", items: listItems.splice(0), ordered: listOrdered });
   };
 
   for (const raw of value) {
     const block = raw as EditorBlock;
+    if (!block || typeof block !== "object") continue;
+    if (block.type === "structuredBlock") {
+      flushList();
+      const structured = parseStructuredEditorBlock(block.props?.data);
+      if (structured) result.push({ ...structured, id: block.id ?? structured.id });
+      continue;
+    }
     const learningBlock = learningBlockFromEditor(block);
     if (learningBlock) {
       flushList();
@@ -115,6 +131,9 @@ export function editorBlocksToReaderBlocks(value: unknown[]): ContentBlock[] {
     const text = editorText(block);
 
     if (block.type === "bulletListItem" || block.type === "numberedListItem" || block.type === "checkListItem") {
+      const ordered = block.type === "numberedListItem";
+      if (listItems.length && listOrdered !== ordered) flushList();
+      listOrdered = ordered;
       if (text) listItems.push(text);
       continue;
     }
@@ -137,7 +156,15 @@ export function editorBlocksToReaderBlocks(value: unknown[]): ContentBlock[] {
           }
         }
       };
-      walkRows(block);
+      if (block.content && !Array.isArray(block.content) && typeof block.content === "object" && block.content.type === "tableContent") {
+        for (const row of block.content.rows) {
+          const cells = row.cells.map((cell) => editorText({ content: Array.isArray(cell) ? cell : cell.content }));
+          if (!headers.length) headers.push(...cells);
+          else rows.push(cells);
+        }
+      } else {
+        walkRows(block);
+      }
       if (headers.length > 0) {
         result.push({ id, type: "table", headers, rows });
       }
@@ -204,9 +231,10 @@ export function blocksToSafeHtml(blocks: ContentBlock[]): string {
 
 export function readerBlocksToEditorBlocks(blocks: ContentBlock[]): unknown[] {
   return blocks.flatMap<unknown>((block) => {
+    if (block.type === "paragraph") return [{ id: block.id, type: "paragraph", content: block.text, children: [] }];
     if (block.type === "heading") return [{ id: block.id, type: "heading", props: { level: block.level }, content: [{ type: "text", text: block.text, styles: {} }], children: [] }];
     if (block.type === "code") return [{ id: block.id, type: "codeBlock", props: { language: block.language }, content: [{ type: "text", text: block.code, styles: {} }], children: [] }];
-    if (block.type === "list") return block.items.map((item, index) => ({ id: `${block.id}-${index}`, type: "bulletListItem", content: [{ type: "text", text: item, styles: {} }], children: [] }));
+    if (block.type === "list") return block.items.map((item, index) => ({ id: `${block.id}-${index}`, type: block.ordered ? "numberedListItem" : "bulletListItem", content: [{ type: "text", text: item, styles: {} }], children: [] }));
     if (block.type === "executable-code" || block.type === "formula-example" || block.type === "automation-script") return [learningBlockToEditorBlock(block)];
     // Rich block round-trip: preserve callout, toggle, quote, image, embed
     if (block.type === "callout") return [{ id: block.id, type: "calloutBlock", props: { tone: block.tone, title: block.title }, content: [{ type: "text", text: block.text, styles: {} }], children: [] }];
@@ -215,16 +243,29 @@ export function readerBlocksToEditorBlocks(blocks: ContentBlock[]): unknown[] {
     if (block.type === "image") return [{ id: block.id, type: "imageBlock", props: { src: block.src, alt: block.alt, caption: block.caption ?? "", width: block.width ?? 0, height: block.height ?? 0 }, children: [] }];
     if (block.type === "embed") return [{ id: block.id, type: "embedBlock", props: { url: block.url, embedType: block.embedType, caption: block.caption ?? "" }, children: [] }];
     if (block.type === "table") {
-      const toCell = (text: string, r: number, c: number) => ({ id: `${block.id}-c${r}-${c}`, type: "tableCell", props: {}, children: [{ id: `${block.id}-p${r}-${c}`, type: "paragraph", content: [{ type: "text", text, styles: {} }], children: [] }] });
-      const toRow = (cells: string[], r: number) => ({ id: `${block.id}-r${r}`, type: "tableRow", props: {}, children: cells.map((cell, c) => toCell(cell, r, c)) });
-      return [{ id: block.id, type: "tableBlock", props: {}, children: [toRow(block.headers, 0), ...block.rows.map((row, i) => toRow(row, i + 1))] }];
+      const width = Math.max(block.headers.length, ...block.rows.map((row) => row.length));
+      if (!width) return [];
+      return [{ id: block.id, type: "table", content: {
+        type: "tableContent",
+        headerRows: 1,
+        columnWidths: [],
+        rows: [block.headers, ...block.rows].map((row) => ({
+          cells: Array.from({ length: width }, (_, index) => ({
+            type: "tableCell", props: {}, content: [{ type: "text", text: row[index] ?? "", styles: {} }],
+          })),
+        })),
+      }, children: [] }];
     }
-    // Fallback for unknown block types: extract text-like content
-    const fallbackText = "text" in block && typeof block.text === "string" ? block.text
-      : "items" in block && Array.isArray(block.items) ? block.items.map((item: unknown) => typeof item === "string" ? item : (item as { step?: string })?.step ?? "").join(" ")
-      : "code" in block && typeof block.code === "string" ? block.code
-      : "expression" in block && typeof block.expression === "string" ? block.expression
-      : "";
-    return [{ id: block.id, type: "paragraph", content: [{ type: "text", text: fallbackText, styles: {} }], children: [] }];
+    return [{ id: block.id, type: "structuredBlock", props: { data: JSON.stringify(block) }, children: [] }];
   });
+}
+
+export function parseStructuredEditorBlock(value: unknown) {
+  if (typeof value !== "string") return null;
+  try {
+    const block = contentBlockSchema.safeParse(JSON.parse(value));
+    return block.success ? block.data : null;
+  } catch {
+    return null;
+  }
 }

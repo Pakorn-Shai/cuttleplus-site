@@ -4,6 +4,10 @@ import { Check, Copy, Maximize2, Minimize2, Moon, Sun, Share2, ArrowUp, ChevronD
 import { useEffect, useState } from "react";
 import type { ContentBlock, StructuredOutput } from "@/core/content/types";
 import { applyColorMode } from "@/lib/color-mode";
+import { safeContentUrl } from "@/core/content/safe-url";
+import { parseYouTubeUrl } from "@/core/media/youtube";
+import { CodeText } from "./code-text";
+import { Formula } from "./formula";
 
 const SETTINGS_KEY = "kh-reader-settings";
 
@@ -51,7 +55,7 @@ export function ArticleReader({ blocks }: { blocks: ContentBlock[] }) {
     if (focusReading) {
       document.querySelector(".article-shell, .admin-preview-paper")?.classList.add("focus-reading");
     }
-  }, []);
+  }, [focusReading]);
 
   useEffect(() => {
     const onScroll = () => {
@@ -134,17 +138,40 @@ export function ArticleReader({ blocks }: { blocks: ContentBlock[] }) {
         {blocks.map((block) => {
           if (block.type === "paragraph") return <p key={block.id}>{block.text}</p>;
           if (block.type === "heading") return block.level === 2 ? <h2 id={block.id} key={block.id}>{block.text}</h2> : <h3 id={block.id} key={block.id}>{block.text}</h3>;
-          if (block.type === "list") return <ul key={block.id}>{block.items.map((item) => <li key={item}>{item}</li>)}</ul>;
+          if (block.type === "list") {
+            const List = block.ordered ? "ol" : "ul";
+            return <List key={block.id}>{block.items.map((item, index) => <li key={index}>{item}</li>)}</List>;
+          }
+          if (block.type === "rich-paragraph") return <p key={block.id}>{block.spans.map((span, index) => {
+            const url = span.url && safeContentUrl(span.url);
+            const text = span.style === "bold" ? <strong>{span.text}</strong> : span.style === "italic" ? <em>{span.text}</em> : span.style === "code" ? <code>{span.text}</code> : span.style === "strike" ? <del>{span.text}</del> : span.text;
+            return url ? <a key={index} href={url}>{text}</a> : <span key={index}>{text}</span>;
+          })}</p>;
+          if (block.type === "math") return <Formula key={block.id} tex={block.tex} />;
+          if (block.type === "diagram") return <figure key={block.id} className="article-diagram"><figcaption>{block.title}</figcaption><ol>{block.steps.map((step, index) => <li key={index}>{step}</li>)}</ol></figure>;
+          if (block.type === "chart") {
+            const max = Math.max(1, ...block.points.map((point) => point.value));
+            return <figure key={block.id} className="article-chart"><figcaption>{block.title}</figcaption><ul>
+              {block.points.map((point, index) => <li key={index}><span>{point.label}</span><strong>{point.value} {block.unit}</strong><span aria-hidden="true" className="chart-track"><span style={{ width: `${point.value / max * 100}%` }} /></span></li>)}
+            </ul></figure>;
+          }
+          if (block.type === "comparison") return <div className="article-comparison" key={block.id}><section><h3>ก่อน</h3><p>{block.before}</p></section><section><h3>หลัง</h3><p>{block.after}</p></section></div>;
+          if (block.type === "query-example") return <section className="learning-example" key={block.id}>
+            <div className="code-block"><div className="code-head"><span>{block.language}</span><button className="copy-code" onClick={() => copyCode(block.id, block.code)}>{copied === block.id ? "คัดลอกแล้ว" : "คัดลอก"}</button></div><pre><CodeText source={block.code} language={block.language} /></pre></div>
+            <StructuredOutputDisplay output={block.input} label="ข้อมูลตัวอย่าง" />
+            <StructuredOutputDisplay output={block.output} label="ผลลัพธ์ที่คาดหวัง" />
+            <p>{block.explanation}</p>
+          </section>;
           if (block.type === "callout") return <aside className={`callout ${block.tone}`} key={block.id}><span>{block.tone === "warning" ? "!" : "✦"}</span><div><strong>{block.title}</strong><p>{block.text}</p></div></aside>;
           if (block.type === "toggle") return <details className="toggle-block" open={block.open} key={block.id}><summary>{block.title}</summary><p>{block.text}</p></details>;
           if (block.type === "quote") return <blockquote className="article-quote" key={block.id}><p>{block.text}</p>{block.attribution && <cite>— {block.attribution}</cite>}</blockquote>;
-          if (block.type === "image") return <figure className="article-figure" key={block.id}><img src={block.src} alt={block.alt} loading="lazy" />{block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
+          if (block.type === "image") return <figure className="article-figure" key={block.id}><img src={safeContentUrl(block.src)} alt={block.alt} loading="lazy" />{block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
           if (block.type === "embed") {
             if (block.embedType === "youtube") {
-              const videoId = extractYoutubeId(block.url);
+              const videoId = parseYouTubeUrl(block.url)?.videoId;
               if (videoId) return <figure className="article-embed" key={block.id}><div className="embed-responsive"><iframe src={`https://www.youtube-nocookie.com/embed/${videoId}`} title="YouTube video player" allow="accelerometer; encrypted-media; picture-in-picture" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" /></div>{block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
             }
-            return <figure className="article-embed" key={block.id}><a href={block.url} target="_blank" rel="noopener noreferrer">{block.url}</a>{block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
+            return <figure className="article-embed" key={block.id}><a href={safeContentUrl(block.url)} target="_blank" rel="noopener noreferrer">{block.url}</a>{block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
           }
           if (block.type === "summary") return <section className="aeo-summary" key={block.id}><h2>Summary</h2><p>{block.text}</p></section>;
           if (block.type === "direct-answer") return <section className="aeo-direct-answer" key={block.id}><p>{block.text}</p></section>;
@@ -154,8 +181,8 @@ export function ArticleReader({ blocks }: { blocks: ContentBlock[] }) {
           if (block.type === "faq") return <section className="aeo-faq" key={block.id}>{block.items.map((item, i) => <details key={i}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</section>;
           if (block.type === "mistakes") return <section className="aeo-mistakes" key={block.id}><h2>{block.title || "Common Mistakes"}</h2><ul>{block.items.map((item) => <li key={item}>{item}</li>)}</ul></section>;
           if (block.type === "limitations") return <section className="aeo-limitations" key={block.id}><h2>{block.title || "Limitations"}</h2><ul>{block.items.map((item) => <li key={item}>{item}</li>)}</ul></section>;
-          if (block.type === "bookmark") return <a className="bookmark-card" href={block.url} target="_blank" rel="noopener noreferrer" key={block.id}>{block.favicon && <img src={block.favicon} alt="" width={16} height={16} loading="lazy" />}<div><strong>{block.title}</strong>{block.description && <span>{block.description}</span>}</div></a>;
-          if (block.type === "attachment") return <a className="attachment-card" href={block.url} target="_blank" rel="noopener noreferrer" key={block.id}><strong>{block.fileName}</strong>{block.fileSize && <span>{block.fileSize < 1024 ? `${block.fileSize} B` : block.fileSize < 1048576 ? `${(block.fileSize / 1024).toFixed(1)} KB` : `${(block.fileSize / 1048576).toFixed(1)} MB`}</span>}{block.mimeType && <span>{block.mimeType}</span>}</a>;
+          if (block.type === "bookmark") return <a className="bookmark-card" href={safeContentUrl(block.url)} target="_blank" rel="noopener noreferrer" key={block.id}>{block.favicon && <img src={safeContentUrl(block.favicon)} alt="" width={16} height={16} loading="lazy" />}<div><strong>{block.title}</strong>{block.description && <span>{block.description}</span>}</div></a>;
+          if (block.type === "attachment") return <a className="attachment-card" href={safeContentUrl(block.url)} target="_blank" rel="noopener noreferrer" key={block.id}><strong>{block.fileName}</strong>{block.fileSize && <span>{block.fileSize < 1024 ? `${block.fileSize} B` : block.fileSize < 1048576 ? `${(block.fileSize / 1024).toFixed(1)} KB` : `${(block.fileSize / 1048576).toFixed(1)} MB`}</span>}{block.mimeType && <span>{block.mimeType}</span>}</a>;
           if (block.type === "table") return <div className="article-table-wrap" key={block.id} role="region" aria-label="ตาราง" tabIndex={0}><table className="article-table"><thead><tr>{block.headers.map((header, i) => <th key={i} scope="col">{header}</th>)}</tr></thead><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table></div>;
           if (block.type === "executable-code" || block.type === "formula-example" || block.type === "automation-script") {
             const source = block.type === "formula-example" ? block.expression : block.code;
@@ -187,25 +214,14 @@ export function ArticleReader({ blocks }: { blocks: ContentBlock[] }) {
               {block.output && <StructuredOutputDisplay output={block.output} />}
             </section>;
           }
-          return <div className="code-block" key={block.id}><div className="code-head"><span>{block.filename ?? block.language}</span><button className="copy-code" onClick={() => copyCode(block.id, block.code)}>{copied === block.id ? <><Check size={13} /> คัดลอกแล้ว</> : <><Copy size={13} /> คัดลอก</>}</button></div><pre><code>{block.code}</code></pre></div>;
+          return <div className="code-block" key={block.id}><div className="code-head"><span>{block.filename ?? block.language}</span><button className="copy-code" onClick={() => copyCode(block.id, block.code)}>{copied === block.id ? <><Check size={13} /> คัดลอกแล้ว</> : <><Copy size={13} /> คัดลอก</>}</button></div><pre><CodeText source={block.code} language={block.language} /></pre></div>;
         })}
       </div>
     </>
   );
 }
 
-function extractYoutubeId(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname === "youtu.be") return parsed.pathname.slice(1).split("/")[0] || null;
-    if (parsed.hostname.includes("youtube.com")) return parsed.searchParams.get("v");
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 function StructuredOutputDisplay({ output, label = "Saved output" }: { output: StructuredOutput; label?: string }) {
   if (output.type !== "table") return <div className={`learning-output ${output.type}`}><header>{label}</header><pre>{output.value}</pre></div>;
-  return <div className="learning-output table"><header>{label}</header><div className="learning-output-table" role="region" aria-label={`${label} แบบตาราง`} tabIndex={0}><table><thead><tr>{output.columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr></thead><tbody>{output.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, columnIndex) => <td key={columnIndex}>{value === null ? <span className="muted">NULL</span> : String(value)}</td>)}</tr>)}</tbody></table></div>{output.truncated && <small>ผลลัพธ์ถูกจำกัดจำนวนแถว</small>}</div>;
+  return <div className="learning-output table"><header>{label}</header><div className="learning-output-table" role="region" aria-label={`${label} แบบตาราง`} tabIndex={0}><table><thead><tr>{output.columns.map((column, index) => <th scope="col" key={index}>{column}</th>)}</tr></thead><tbody>{output.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, columnIndex) => <td key={columnIndex}>{value === null ? <span className="muted">NULL</span> : String(value)}</td>)}</tr>)}</tbody></table></div>{output.truncated && <small>ผลลัพธ์ถูกจำกัดจำนวนแถว</small>}</div>;
 }

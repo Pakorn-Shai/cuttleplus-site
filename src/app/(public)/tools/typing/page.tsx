@@ -1,0 +1,23 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowUpRight } from "lucide-react";
+import { getPublicSections } from "@/core/site/sections";
+
+export const metadata = { title: "Typing Tools", alternates: { canonical: "/tools/typing" } };
+
+export default async function TypingPage() {
+  const { tools } = await getPublicSections();
+  if (!tools.published) notFound();
+  const items = [
+    { title: "Thai Typing Lab", description: "ฝึกพิมพ์ภาษาไทยและอังกฤษ ทดสอบความเร็วและความแม่นยำ", url: tools.thaiTypingUrl },
+    { title: "Cantonese Typing Trainer", description: "ฝึกพิมพ์ภาษากวางตุ้ง", url: tools.cantoneseTypingUrl },
+  ];
+
+  return <div className="container hub-section">
+    <header className="page-hero"><Link className="text-link" href="/tools">← Web Tools</Link><h1>Typing Tools</h1></header>
+    <div className="content-grid">{items.map((item) => <article className="hub-card" key={item.title}>
+      <h2>{item.title}</h2><p>{item.description}</p>
+      {item.url ? <a className="text-link" href={item.url}>เปิดเครื่องมือ <ArrowUpRight size={16} /></a> : <span>รอเปิดใช้งาน</span>}
+    </article>)}</div>
+  </div>;
+}

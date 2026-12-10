@@ -8,8 +8,9 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireOwner } from "@/lib/auth";
 import { importMarkdown } from "@/core/content/import";
+import { canPublish, isInReview, PublishingError, transitionContent, transitionSingleContent } from "@/core/content/publishing";
 
-const actionSchema = z.object({ contentId: z.string().cuid(), action: z.enum(["publish", "draft", "archive", "restore"]), returnTo: z.enum(["content", "inbox"]).default("content") });
+const actionSchema = z.object({ contentId: z.string().cuid(), action: z.enum(["review", "publish", "draft", "archive", "restore"]), returnTo: z.enum(["content", "inbox"]).default("content") });
 
 const scheduleSchema = z.object({ contentId: z.string().cuid(), scheduledAt: z.string().min(1), returnTo: z.enum(["content", "inbox"]).default("content") });
 
@@ -46,7 +47,7 @@ export async function importMarkdownAction(formData: FormData) {
       action: "CONTENT_IMPORTED",
       entityType: "Content",
       entityId: result.contentId,
-      metadataJson: { source: "markdown", blockCount: result.blockCount },
+      metadataJson: { source: "markdown", blockCount: result.blockCount, warnings: result.warnings ?? [] },
     },
   });
 
@@ -60,28 +61,14 @@ export async function updateContentStatusAction(formData: FormData) {
   const owner = await requireOwner();
   const parsed = actionSchema.safeParse({ contentId: formData.get("contentId"), action: formData.get("action"), returnTo: formData.get("returnTo") ?? "content" });
   if (!parsed.success) redirect("/admin/content?result=invalid");
-  const existing = await prisma.content.findUnique({ where: { id: parsed.data.contentId } });
-  if (!existing) redirect("/admin/content?result=not_found");
-  if (parsed.data.action === "publish" && (!existing.title.trim() || !existing.slug.trim() || !existing.plainText.trim())) redirect("/admin/content?result=incomplete");
-
-  await prisma.$transaction(async (tx) => {
-    const status = parsed.data.action === "publish" ? "PUBLISHED" : parsed.data.action === "archive" ? "ARCHIVED" : "DRAFT";
-    const content = await tx.content.update({
-      where: { id: existing.id },
-      data: {
-        status,
-        visibility: status === "PUBLISHED" && existing.visibility === "PRIVATE" ? "PUBLIC" : existing.visibility,
-        publishedAt: status === "PUBLISHED" ? existing.publishedAt ?? new Date() : existing.publishedAt,
-        // Leaving the scheduled state clears any pending schedule.
-        scheduledAt: status === "PUBLISHED" ? existing.scheduledAt : null,
-      },
-    });
-    if (status === "PUBLISHED") {
-      const latest = await tx.contentRevision.aggregate({ where: { contentId: content.id }, _max: { revisionNumber: true } });
-      await tx.contentRevision.create({ data: { contentId: content.id, revisionNumber: (latest._max.revisionNumber ?? 0) + 1, title: content.title, excerpt: content.excerpt, contentJson: content.contentJson as Prisma.InputJsonValue, contentHtml: content.contentHtml, plainText: content.plainText, createdById: owner.id, reason: "Published" } });
-    }
-    await tx.auditLog.create({ data: { userId: owner.id, action: `CONTENT_${status}`, entityType: "Content", entityId: content.id } });
-  });
+  const version = formData.get("version");
+  let slug: string;
+  try {
+    slug = await transitionSingleContent(parsed.data.contentId, parsed.data.action, owner.id, typeof version === "string" && version ? version : undefined);
+  } catch (error) {
+    if (error instanceof PublishingError) redirect(`/admin/content?result=${error.code}`);
+    throw error;
+  }
 
   revalidatePath("/");
   revalidatePath("/knowledge");
@@ -94,7 +81,7 @@ export async function updateContentStatusAction(formData: FormData) {
   revalidatePath("/sitemap.xml");
   revalidatePath("/admin");
   revalidatePath("/admin/content");
-  revalidatePath(`/knowledge/${existing.slug}`);
+  revalidatePath(`/knowledge/${slug}`);
   redirect(`/admin/${parsed.data.returnTo}?result=${parsed.data.action}`);
 }
 
@@ -106,13 +93,15 @@ export async function setContentScheduleAction(formData: FormData) {
   if (Number.isNaN(scheduledAt.getTime())) redirect("/admin/content?result=invalid");
   const existing = await prisma.content.findUnique({ where: { id: parsed.data.contentId } });
   if (!existing) redirect("/admin/content?result=not_found");
-  if (!existing.title.trim() || !existing.slug.trim() || !existing.plainText.trim()) redirect("/admin/content?result=incomplete");
+  if (!canPublish(existing)) redirect("/admin/content?result=incomplete");
+  if (!isInReview(existing.status) || existing.importTargetId) redirect("/admin/content?result=needs_review");
 
   await prisma.$transaction(async (tx) => {
-    await tx.content.update({
-      where: { id: existing.id },
+    const updated = await tx.content.updateMany({
+      where: { id: existing.id, status: existing.status, updatedAt: existing.updatedAt, deletedAt: null },
       data: { status: "SCHEDULED", scheduledAt },
     });
+    if (!updated.count) redirect("/admin/content?result=conflict");
     await tx.auditLog.create({ data: { userId: owner.id, action: "CONTENT_SCHEDULED", entityType: "Content", entityId: existing.id, metadataJson: { scheduledAt: scheduledAt.toISOString() } } });
   });
 
@@ -230,10 +219,14 @@ export async function bulkUpdateContentAction(formData: FormData) {
       await tx.auditLog.create({ data: { userId: owner.id, action: "CONTENT_BULK_ARCHIVED", entityType: "Content", metadataJson: { count: ids.length, ids } } });
     });
   } else if (action === "publish") {
-    await prisma.$transaction(async (tx) => {
-      await tx.content.updateMany({ where: { id: { in: ids }, status: { in: ["DRAFT" as const, "READY" as const] } }, data: { status: "PUBLISHED" as const, publishedAt: new Date(), visibility: "PUBLIC" as const } });
-      await tx.auditLog.create({ data: { userId: owner.id, action: "CONTENT_BULK_PUBLISHED", entityType: "Content", metadataJson: { count: ids.length, ids } } });
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        for (const id of Array.from(new Set(ids)).sort()) await transitionContent(tx, id, "publish", owner.id);
+      });
+    } catch (error) {
+      if (error instanceof PublishingError) redirect(`/admin/content?result=${error.code}`);
+      throw error;
+    }
   } else {
     redirect("/admin/content?result=invalid");
   }
@@ -278,4 +271,26 @@ export async function bulkInboxAction(formData: FormData) {
   revalidatePath("/admin/inbox");
   revalidatePath("/admin");
   redirect(`/admin/inbox?result=bulk_${parsed.data.action}`);
+}
+
+export async function confirmNotionMatchAction(formData: FormData) {
+  const owner = await requireOwner();
+  const fields = z.object({ id: z.cuid(), targetVersion: z.iso.datetime() }).safeParse({
+    id: formData.get("id"), targetVersion: formData.get("targetVersion"),
+  });
+  if (!fields.success) redirect("/admin/content?result=invalid");
+  const { id, targetVersion } = fields.data;
+  await prisma.$transaction(async (tx) => {
+    const draft = await tx.content.findFirst({ where: { id, deletedAt: null, status: { in: ["DRAFT", "IN_REVIEW"] } } });
+    if (!draft?.importTargetId) redirect("/admin/content?result=conflict");
+    const target = await tx.content.findFirst({ where: { id: draft.importTargetId, deletedAt: null, notionPageId: null } });
+    if (!target || target.updatedAt.toISOString() !== targetVersion) redirect("/admin/content?result=conflict");
+    const result = await tx.content.updateMany({
+      where: { id, updatedAt: draft.updatedAt },
+      data: { status: "DRAFT", importTargetUpdatedAt: target.updatedAt },
+    });
+    if (!result.count) redirect("/admin/content?result=conflict");
+    await tx.auditLog.create({ data: { userId: owner.id, action: "NOTION_MATCH_CONFIRMED", entityType: "Content", entityId: id } });
+  });
+  redirect(`/admin/content/${id}/preview`);
 }
