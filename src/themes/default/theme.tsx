@@ -3,9 +3,9 @@ import type { PublicTheme, ThemeShellProps } from "@/core/themes/contracts";
 
 function DefaultShell({ children }: ThemeShellProps) {
   const style = {
-    "--accent": "#6d5dfc",
-    "--accent-soft": "#eeeaff",
-    "--accent-soft-dark": "#302a52",
+    "--accent": "#994511",
+    "--accent-soft": "#F6E5D6",
+    "--accent-soft-dark": "#4F3223",
     "--display-font": "var(--font-sans)",
     "--body-font": "var(--font-sans)",
     "--content-width": "760px",
@@ -34,6 +34,6 @@ export const defaultTheme: PublicTheme = {
     supportedFeatures: ["home", "library", "article", "series", "dark-mode"],
     settingsSchemaVersion: 1,
   },
-  tokens: { accent: "#6d5dfc", accentSoft: "#eeeaff", displayFont: "sans-serif", bodyFont: "sans-serif", contentWidth: "760px", radius: "20px" },
+  tokens: { accent: "#994511", accentSoft: "#F6E5D6", displayFont: "sans-serif", bodyFont: "sans-serif", contentWidth: "760px", radius: "20px" },
   components: { Shell: DefaultShell, AdminPreview: DefaultAdminPreview },
 };

@@ -90,6 +90,12 @@ model Content {
   id                  String            @id @default(cuid())
   title               String
   subtitle            String?
+  seoTitle            String?
+  seoDescription      String?
+  agentId             String?
+  notionPageId        String?           @unique
+  importTargetId      String?           @unique
+  importTargetUpdatedAt DateTime?
   slug                String            @unique
   excerpt             String?
   contentType         ContentType       @default(KNOWLEDGE_NOTE)
@@ -120,6 +126,8 @@ model Content {
   aiJobs              AIJob[]
   aiSuggestions       AISuggestion[]
 
+  @@index([status, visibility, publishedAt, id])
+  @@index([agentId])
   @@index([status, visibility])
   @@index([updatedAt])
   @@index([categoryId])
@@ -250,6 +258,7 @@ model ContentRelation {
 model Media {
   id              String     @id @default(cuid())
   storageProvider String
+  agentId         String?
   bucket          String
   objectKey       String
   publicUrl       String?
@@ -387,4 +396,15 @@ model ContentEmbedding {
   model     String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model AgentRequest {
+  agentId     String
+  requestKey  String
+  fingerprint String
+  response    Json
+  createdAt   DateTime @default(now())
+
+  @@id([agentId, requestKey])
+  @@index([createdAt])
 }

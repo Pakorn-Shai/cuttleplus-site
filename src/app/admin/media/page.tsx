@@ -1,6 +1,8 @@
 import { Image as ImageIcon, Search, Trash2 } from "lucide-react";
 import { deleteMediaAction } from "./actions";
+import { MediaBackup } from "@/components/admin/media-backup";
 import { MediaUploadForm } from "@/components/admin/media-upload-form";
+import { mediaUrl } from "@/core/media/urls";
 import { prisma } from "@/lib/prisma";
 
 export default async function MediaPage({ searchParams }: { searchParams: Promise<{ error?: string; q?: string; type?: string }> }) {
@@ -21,8 +23,10 @@ export default async function MediaPage({ searchParams }: { searchParams: Promis
   });
 
   return <main className="admin-content"><header className="admin-page-head"><div><h2>คลังสื่อ</h2><p>อัปโหลดและจัดการรูปภาพผ่าน storage adapter ที่แยกจาก Database</p></div></header>
-    {query.error === "in_use" && <div className="admin-alert">ลบรูปนี้ไม่ได้ เพราะยังถูกใช้เป็นภาพปกของเนื้อหา</div>}
-    <section className="admin-panel media-uploader"><div className="panel-head"><h3>อัปโหลดรูปใหม่</h3></div><div className="panel-body"><MediaUploadForm /></div></section>
+    {query.error === "in_use" && <div className="admin-alert">ลบสื่อนี้ไม่ได้ เพราะยังมีบทความอ้างอิงอยู่</div>}
+    <section className="admin-panel media-uploader"><div className="panel-head"><h3>อัปโหลดสื่อใหม่</h3></div><div className="panel-body"><MediaUploadForm /></div></section>
+
+    <MediaBackup />
 
     <form className="admin-filters" method="get">
       <label className="search-box"><span className="sr-only">ค้นหาสื่อ</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อไฟล์, alt text, caption..." /></label>
@@ -40,13 +44,16 @@ export default async function MediaPage({ searchParams }: { searchParams: Promis
     <section className="media-grid">{filtered.map((item) => {
       const sizeKB = item.fileSize / 1024;
       const sizeDisplay = sizeKB > 1024 ? `${(sizeKB / 1024).toFixed(1)} MB` : `${sizeKB.toFixed(1)} KB`;
+      const url = mediaUrl(item);
+      const showImage = url && item.mimeType.startsWith("image/");
       const dimensionDisplay = item.width && item.height ? `${item.width}×${item.height}px` : null;
       return <article className="media-card" key={item.id}>
-        <div className="media-preview" role="img" aria-label={item.altText ?? item.fileName} style={item.publicUrl ? { backgroundImage: `url(${item.publicUrl})` } : undefined}>{!item.publicUrl && <ImageIcon size={30} />}</div>
+        <div className="media-preview" role="img" aria-label={item.altText ?? item.fileName} style={showImage ? { backgroundImage: `url("${url}")` } : undefined}>{!showImage && <ImageIcon size={30} />}</div>
         <div className="media-meta">
           <strong>{item.fileName}</strong>
           <span>{item.mimeType} · {sizeDisplay}{dimensionDisplay && ` · ${dimensionDisplay}`}</span>
           <p>{item.altText ?? "ไม่มี alt text"}</p>
+          {url && <a className="text-link" href={url}>เปิดไฟล์</a>}
           <div>
             <span className={`status-badge ${item.visibility.toLowerCase()}`}>{item.visibility.toLowerCase()}</span>
             {item._count.coverFor > 0 && <span className="status-badge published">ภาพปก {item._count.coverFor}</span>}

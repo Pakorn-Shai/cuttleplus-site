@@ -1,4 +1,5 @@
 import type { ContentBlock, StructuredOutput } from "../types";
+import { safeContentUrl } from "../safe-url";
 
 interface BlockHandlers<T extends ContentBlock> {
   plainText(block: T): string;
@@ -21,6 +22,42 @@ function defineBlock<T extends ContentBlock>(handlers: BlockHandlers<T>): Runtim
 }
 
 const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
+  "rich-paragraph": defineBlock<Extract<ContentBlock, { type: "rich-paragraph" }>>({
+    plainText: (block) => block.spans.map((span) => span.text).join(""),
+    safeHtml: (block) => `<p>${block.spans.map((span) => {
+      const url = span.url && safeContentUrl(span.url);
+      const text = escapeText(span.text);
+      const styled = span.style === "bold" ? `<strong>${text}</strong>` : span.style === "italic" ? `<em>${text}</em>` : span.style === "code" ? `<code>${text}</code>` : span.style === "strike" ? `<del>${text}</del>` : text;
+      return url ? `<a href="${escapeAttribute(url)}">${styled}</a>` : styled;
+    }).join("")}</p>`,
+    markdown: (block) => block.spans.map((span) => span.url ? `[${span.text}](${span.url})` : span.text).join(""),
+  }),
+  math: defineBlock<Extract<ContentBlock, { type: "math" }>>({
+    plainText: (block) => block.tex,
+    safeHtml: (block) => `<p class="math-example">${escapeText(block.tex)}</p>`,
+    markdown: (block) => ["$$", block.tex, "$$"].join("\n"),
+  }),
+  diagram: defineBlock<Extract<ContentBlock, { type: "diagram" }>>({
+    plainText: (block) => [block.title, ...block.steps].join("\n"),
+    safeHtml: (block) => `<figure><figcaption>${escapeText(block.title)}</figcaption><ol>${block.steps.map((step) => `<li>${escapeText(step)}</li>`).join("")}</ol></figure>`,
+    markdown: (block) => [block.title, ...block.steps.map((step, index) => `${index + 1}. ${step}`)].join("\n"),
+  }),
+  chart: defineBlock<Extract<ContentBlock, { type: "chart" }>>({
+    plainText: (block) => [block.title, ...block.points.map((point) => `${point.label}: ${point.value} ${block.unit ?? ""}`)].join("\n"),
+    safeHtml: (block) => `<figure><figcaption>${escapeText(block.title)}</figcaption><ul>${block.points.map((point) => `<li>${escapeText(point.label)}: ${point.value} ${escapeText(block.unit ?? "")}</li>`).join("")}</ul></figure>`,
+    markdown: (block) => [block.title, ...block.points.map((point) => `- ${point.label}: ${point.value} ${block.unit ?? ""}`)].join("\n"),
+  }),
+  comparison: defineBlock<Extract<ContentBlock, { type: "comparison" }>>({
+    plainText: (block) => `${block.before}\n${block.after}`,
+    safeHtml: (block) => `<section><h3>ก่อน</h3><p>${escapeText(block.before)}</p><h3>หลัง</h3><p>${escapeText(block.after)}</p></section>`,
+    markdown: (block) => `### ก่อน\n\n${block.before}\n\n### หลัง\n\n${block.after}`,
+  }),
+  "query-example": defineBlock<Extract<ContentBlock, { type: "query-example" }>>({
+    plainText: (block) => [block.code, outputPlainText(block.input), outputPlainText(block.output), block.explanation].join("\n"),
+    safeHtml: (block) => learningBlockHtml({ label: block.language, title: "Query Example", code: block.code,
+      input: block.input, output: block.output, metadata: [block.explanation] }),
+    markdown: (block) => learningBlockMarkdown("Query Example", block.language, block.code, block.output, [block.explanation], block.input),
+  }),
   paragraph: defineBlock<Extract<ContentBlock, { type: "paragraph" }>>({
     plainText: (block) => block.text,
     safeHtml: (block) => `<p>${escapeText(block.text)}</p>`,
@@ -33,8 +70,11 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
   }),
   list: defineBlock<Extract<ContentBlock, { type: "list" }>>({
     plainText: (block) => block.items.join(" "),
-    safeHtml: (block) => `<ul>${block.items.map((item) => `<li>${escapeText(item)}</li>`).join("")}</ul>`,
-    markdown: (block) => block.items.map((item) => `- ${item}`).join("\n"),
+    safeHtml: (block) => {
+      const tag = block.ordered ? "ol" : "ul";
+      return `<${tag}>${block.items.map((item) => `<li>${escapeText(item)}</li>`).join("")}</${tag}>`;
+    },
+    markdown: (block) => block.items.map((item, index) => `${block.ordered ? `${index + 1}.` : "-"} ${item}`).join("\n"),
   }),
   callout: defineBlock<Extract<ContentBlock, { type: "callout" }>>({
     plainText: (block) => `${block.title} ${block.text}`,
@@ -55,7 +95,7 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
     plainText: (block) => `[Image: ${block.alt}]`,
     safeHtml: (block) => {
       const sizeAttrs = block.width && block.height ? ` width="${block.width}" height="${block.height}"` : "";
-      return `<figure><img src="${escapeAttribute(block.src)}" alt="${escapeAttribute(block.alt)}" loading="lazy"${sizeAttrs}>${block.caption ? `<figcaption>${escapeText(block.caption)}</figcaption>` : ""}</figure>`;
+      return `<figure><img src="${escapeAttribute(safeContentUrl(block.src) ?? "")}" alt="${escapeAttribute(block.alt)}" loading="lazy"${sizeAttrs}>${block.caption ? `<figcaption>${escapeText(block.caption)}</figcaption>` : ""}</figure>`;
     },
     markdown: (block) => `![${block.alt}](${block.src})${block.caption ? `\n*${block.caption}*` : ""}`,
   }),
@@ -65,10 +105,10 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
       const caption = block.caption ? `<figcaption>${escapeText(block.caption)}</figcaption>` : "";
       if (block.embedType === "youtube") {
         const videoId = extractYoutubeId(block.url);
-        if (!videoId) return `<figure><p><a href="${escapeAttribute(block.url)}" rel="noopener noreferrer" target="_blank">${escapeText(block.url)}</a></p>${caption}</figure>`;
+        if (!videoId) return `<figure><p><a href="${escapeAttribute(safeContentUrl(block.url) ?? "")}" rel="noopener noreferrer" target="_blank">${escapeText(block.url)}</a></p>${caption}</figure>`;
         return `<figure><div class="embed-responsive"><iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="YouTube video player" allow="accelerometer; encrypted-media; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${caption}</figure>`;
       }
-      return `<figure><p><a href="${escapeAttribute(block.url)}" rel="noopener noreferrer" target="_blank">${escapeText(block.url)}</a></p>${caption}</figure>`;
+      return `<figure><p><a href="${escapeAttribute(safeContentUrl(block.url) ?? "")}" rel="noopener noreferrer" target="_blank">${escapeText(block.url)}</a></p>${caption}</figure>`;
     },
     markdown: (block) => `[${block.embedType}: ${block.url}](${block.url})${block.caption ? `\n*${block.caption}*` : ""}`,
   }),
@@ -160,12 +200,12 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
   // Bookmark and attachment blocks
   bookmark: defineBlock<Extract<ContentBlock, { type: "bookmark" }>>({
     plainText: (block) => `[Bookmark: ${block.title}](${block.url})`,
-    safeHtml: (block) => `<a class="bookmark-card" href="${escapeAttribute(block.url)}" target="_blank" rel="noopener noreferrer">${block.favicon ? `<img src="${escapeAttribute(block.favicon)}" alt="" width="16" height="16" loading="lazy">` : ""}<div><strong>${escapeText(block.title)}</strong>${block.description ? `<span>${escapeText(block.description)}</span>` : ""}</div></a>`,
+    safeHtml: (block) => `<a class="bookmark-card" href="${escapeAttribute(safeContentUrl(block.url) ?? "")}" target="_blank" rel="noopener noreferrer">${block.favicon ? `<img src="${escapeAttribute(safeContentUrl(block.favicon) ?? "")}" alt="" width="16" height="16" loading="lazy">` : ""}<div><strong>${escapeText(block.title)}</strong>${block.description ? `<span>${escapeText(block.description)}</span>` : ""}</div></a>`,
     markdown: (block) => `[${block.title}](${block.url})${block.description ? `\n> ${block.description}` : ""}`,
   }),
   attachment: defineBlock<Extract<ContentBlock, { type: "attachment" }>>({
     plainText: (block) => `[Attachment: ${block.fileName}](${block.url})`,
-    safeHtml: (block) => `<a class="attachment-card" href="${escapeAttribute(block.url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeText(block.fileName)}</strong>${block.fileSize ? `<span>${formatFileSize(block.fileSize)}</span>` : ""}${block.mimeType ? `<span>${escapeText(block.mimeType)}</span>` : ""}</a>`,
+    safeHtml: (block) => `<a class="attachment-card" href="${escapeAttribute(safeContentUrl(block.url) ?? "")}" target="_blank" rel="noopener noreferrer"><strong>${escapeText(block.fileName)}</strong>${block.fileSize ? `<span>${formatFileSize(block.fileSize)}</span>` : ""}${block.mimeType ? `<span>${escapeText(block.mimeType)}</span>` : ""}</a>`,
     markdown: (block) => `[${block.fileName}](${block.url})${block.fileSize ? ` (${formatFileSize(block.fileSize)})` : ""}`,
   }),
 };

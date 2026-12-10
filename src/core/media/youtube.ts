@@ -1,11 +1,3 @@
-const YOUTUBE_PATTERNS = [
-  /(?:https?:\/\/)?(?:www\.)?youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})/,
-  /(?:https?:\/\/)?(?:www\.)?youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/,
-  /(?:https?:\/\/)?youtu\.be\/([a-zA-Z0-9_-]{11})/,
-  /(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
-  /(?:https?:\/\/)?(?:www\.)?youtube-nocookie\.com\/embed\/([a-zA-Z0-9_-]{11})/,
-];
-
 export interface YouTubeInfo {
   videoId: string;
   url: string;
@@ -18,19 +10,24 @@ export interface YouTubeInfo {
  * Returns null if the URL is not a valid YouTube URL.
  */
 export function parseYouTubeUrl(input: string): YouTubeInfo | null {
-  for (const pattern of YOUTUBE_PATTERNS) {
-    const match = input.match(pattern);
-    if (match?.[1]) {
-      const videoId = match[1];
-      return {
-        videoId,
-        url: `https://www.youtube.com/watch?v=${videoId}`,
-        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
-        thumbnailUrl: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
-      };
-    }
+  try {
+    const url = new URL(input.startsWith("http") ? input : `https://${input}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const segments = url.pathname.split("/").filter(Boolean);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const videoId = host === "youtu.be" ? segments[0] :
+      host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com"
+        ? (["embed", "shorts"].includes(segments[0]) ? segments[1] : url.searchParams.get("v")) : null;
+    if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+    return {
+      videoId,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      embedUrl: privacyEmbedUrl(videoId),
+      thumbnailUrl: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
+    };
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /**

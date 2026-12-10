@@ -17,6 +17,7 @@ const links = [
   ["คลังสื่อ", "/admin/media", Image],
   ["AI Workspace", "/admin/ai", Sparkles],
   ["ธีม", "/admin/themes", Palette],
+  ["หมวดเว็บสาธารณะ", "/admin/sections", Boxes],
   ["ตั้งค่าเว็บไซต์", "/admin/settings", Settings],
 ] as const;
 

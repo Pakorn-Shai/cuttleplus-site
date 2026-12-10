@@ -9,6 +9,14 @@ import type { LearningBlock } from "./learning-blocks";
 import { assertLearningBlocksArePublicSafe } from "./learning-privacy";
 export type { LearningBlock } from "./learning-blocks";
 
+export interface ArticleMetadata {
+  subtitle?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  coverMediaId?: string;
+  sources?: { url: string; title: string }[];
+}
+
 export interface EditorDraft {
   id?: string;
   title: string;
@@ -19,19 +27,24 @@ export interface EditorDraft {
   visibility: "private" | "unlisted" | "public";
   contentType: EditorContentType;
   contentStatus: string;
+  updatedAt: string;
+  metadata: ArticleMetadata;
   editorBlocks: unknown[];
   learningBlocks: LearningBlock[];
 }
 
 export type EditorContentType = "QUICK_NOTE" | "KNOWLEDGE_NOTE" | "TUTORIAL" | "ARTICLE" | "CODE_SNIPPET" | "TROUBLESHOOTING" | "CHEAT_SHEET" | "REFERENCE" | "LEARNING_LOG" | "PROJECT_NOTE" | "CASE_STUDY" | "CHECKLIST";
 
-export interface SaveEditorDraftInput extends Omit<EditorDraft, "contentStatus"> {
+export interface SaveEditorDraftInput extends Omit<EditorDraft, "contentStatus" | "updatedAt" | "metadata"> {
   createRevision?: boolean;
+  expectedVersion?: string;
+  metadata?: ArticleMetadata;
 }
 
 export interface EditorTaxonomyOptions {
   categories: { name: string; slug: string }[];
   tags: string[];
+  covers: { id: string; fileName: string }[];
 }
 
 export interface QuickCaptureInput {
@@ -54,11 +67,12 @@ async function availableSlug(tx: Prisma.TransactionClient, requestedSlug: string
 }
 
 export async function getEditorTaxonomyOptions(): Promise<EditorTaxonomyOptions> {
-  const [categories, tags] = await Promise.all([
+  const [categories, tags, covers] = await Promise.all([
     prisma.category.findMany({ select: { name: true, slug: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.tag.findMany({ select: { name: true }, orderBy: { name: "asc" }, take: 100 }),
+    prisma.media.findMany({ where: { mimeType: { startsWith: "image/" } }, select: { id: true, fileName: true }, orderBy: { createdAt: "desc" }, take: 150 }),
   ]);
-  return { categories, tags: tags.map((tag) => tag.name) };
+  return { categories, tags: tags.map((tag) => tag.name), covers };
 }
 
 export async function listContentRevisions(contentId: string) {
@@ -102,9 +116,9 @@ export async function restoreContentRevision(contentId: string, revisionId: stri
 }
 
 export async function getEditorDraft(id: string): Promise<EditorDraft | null> {
-  const content = await prisma.content.findUnique({
-    where: { id },
-    include: { category: true, tags: { include: { tag: true } } },
+  const content = await prisma.content.findFirst({
+    where: { id, deletedAt: null },
+    include: { category: true, tags: { include: { tag: true } }, sources: true },
   });
   if (!content) return null;
   const document = parseStoredDocument(content.contentJson);
@@ -118,6 +132,14 @@ export async function getEditorDraft(id: string): Promise<EditorDraft | null> {
     visibility: content.visibility.toLowerCase() as EditorDraft["visibility"],
     contentType: content.contentType,
     contentStatus: content.status.toLowerCase(),
+    updatedAt: content.updatedAt.toISOString(),
+    metadata: {
+      subtitle: content.subtitle ?? "",
+      seoTitle: content.seoTitle ?? "",
+      seoDescription: content.seoDescription ?? "",
+      coverMediaId: content.coverMediaId ?? "",
+      sources: content.sources.map(({ url, title }) => ({ url, title: title ?? "" })),
+    },
     editorBlocks: mergeLearningBlocksIntoEditorBlocks(document.editorBlocks?.length ? document.editorBlocks : readerBlocksToEditorBlocks(document.readerBlocks.filter((block) => !isLearningBlock(block))), document.readerBlocks),
     learningBlocks: document.readerBlocks.filter(isLearningBlock),
   };
@@ -138,7 +160,15 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
 
   return prisma.$transaction(async (tx) => {
     const slug = input.id ? requestedSlug : await availableSlug(tx, requestedSlug);
-    const previous = input.id ? await tx.content.findUnique({ where: { id: input.id }, select: { slug: true } }) : null;
+    const previous = input.id ? await tx.content.findFirst({
+      where: { id: input.id, deletedAt: null }, select: { slug: true, updatedAt: true },
+    }) : null;
+    if (input.id && (!previous || (input.expectedVersion && previous.updatedAt.toISOString() !== input.expectedVersion))) {
+      throw new Error("DRAFT_CONFLICT");
+    }
+    if (input.metadata?.coverMediaId && !await tx.media.findFirst({ where: { id: input.metadata.coverMediaId, mimeType: { startsWith: "image/" } } })) {
+      throw new Error("INVALID_COVER");
+    }
     const tags = await Promise.all(tagNames.map((name) => {
       const tagSlug = createSlug(name);
       return tx.tag.upsert({ where: { slug: tagSlug }, update: { name }, create: { name, slug: tagSlug } });
@@ -154,11 +184,32 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
       plainText,
       readingTime: Math.max(1, Math.ceil(plainText.split(/\s+/u).filter(Boolean).length / 200)),
       categoryId: category?.id ?? null,
+      ...(input.metadata && {
+        subtitle: input.metadata.subtitle || null,
+        seoTitle: input.metadata.seoTitle || null,
+        seoDescription: input.metadata.seoDescription || null,
+        coverMediaId: input.metadata.coverMediaId || null,
+      }),
+      updatedAt: new Date(Math.max(Date.now(), (previous?.updatedAt.getTime() ?? 0) + 1)),
     };
 
     const content = input.id
-      ? await tx.content.update({ where: { id: input.id }, data: { ...data, tags: { deleteMany: {}, create: tags.map((tag) => ({ tagId: tag.id })) } } })
+      ? await tx.content.update({ where: { id: input.id, updatedAt: previous?.updatedAt, deletedAt: null }, data: { ...data, tags: { deleteMany: {}, create: tags.map((tag) => ({ tagId: tag.id })) } } })
       : await tx.content.create({ data: { ...data, status: "DRAFT", tags: { create: tags.map((tag) => ({ tagId: tag.id })) } } });
+
+    if (input.metadata?.sources) {
+      const wanted = new Map(input.metadata.sources.map((source) => [source.url, source]));
+      const existing = await tx.source.findMany({ where: { contentId: content.id } });
+      for (const source of existing) {
+        const next = wanted.get(source.url);
+        if (!next) await tx.source.delete({ where: { id: source.id } });
+        else if ((source.title ?? "") !== next.title) await tx.source.update({ where: { id: source.id }, data: { title: next.title || null } });
+        wanted.delete(source.url);
+      }
+      if (wanted.size) await tx.source.createMany({
+        data: Array.from(wanted.values(), (source) => ({ ...source, contentId: content.id })),
+      });
+    }
 
     if (previous && previous.slug !== content.slug) {
       const sourcePath = `/knowledge/${previous.slug}`;
