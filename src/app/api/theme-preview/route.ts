@@ -2,22 +2,22 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { PREVIEW_THEME_COOKIE } from "@/core/themes/preview";
+import { hasAnyTheme } from "@/core/themes/service";
 import { getOwnerSession } from "@/lib/auth";
-import { hasTheme } from "@/themes/registry";
 
 const PREVIEW_MAX_AGE_SECONDS = 60 * 60; // 1 hour
 
-function homeUrl(request: NextRequest) {
+function resolveTargetUrl(request: NextRequest) {
+  const nextPath = request.nextUrl.searchParams.get("path");
+  if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
+    return new URL(nextPath, request.url);
+  }
   return new URL("/", request.url);
 }
 
 /**
- * GET /api/theme-preview?theme=<id>  → enables preview mode for a theme and redirects home.
- * GET /api/theme-preview?exit=1      → clears preview mode and returns to the Theme Manager.
- *
- * Preview mode only affects the browser that carries the cookie, so visitors
- * always see the activated theme while the owner can walk through the whole
- * public site rendered in any registered theme.
+ * GET /api/theme-preview?theme=<id>&path=/knowledge  → enables preview mode for any built-in/custom theme.
+ * GET /api/theme-preview?exit=1                      → clears preview mode and returns to Theme Studio.
  */
 export async function GET(request: NextRequest) {
   const owner = await getOwnerSession();
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
   }
 
   const themeId = searchParams.get("theme") ?? "";
-  if (!hasTheme(themeId)) {
+  if (!(await hasAnyTheme(themeId))) {
     return NextResponse.redirect(new URL("/admin/themes?result=invalid", request.url));
   }
 
@@ -46,5 +46,5 @@ export async function GET(request: NextRequest) {
     maxAge: PREVIEW_MAX_AGE_SECONDS,
   });
 
-  return NextResponse.redirect(homeUrl(request));
+  return NextResponse.redirect(resolveTargetUrl(request));
 }

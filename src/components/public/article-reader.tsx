@@ -1,9 +1,8 @@
 "use client";
 
-import { Check, Copy, Maximize2, Minimize2, Moon, Sun, Share2, ArrowUp, ChevronDown, ChevronUp, Columns2, Columns3 } from "lucide-react";
+import { Check, Copy, Maximize2, Minimize2, Share2, ArrowUp, ChevronDown, ChevronUp, Columns2, Columns3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ContentBlock, StructuredOutput } from "@/core/content/types";
-import { applyColorMode } from "@/lib/color-mode";
 
 const SETTINGS_KEY = "kh-reader-settings";
 
@@ -80,11 +79,6 @@ export function ArticleReader({ blocks }: { blocks: ContentBlock[] }) {
     window.setTimeout(() => setCopied(null), 1500);
   }
 
-  function toggleTheme() {
-    const isDark = document.querySelector(".public-theme")?.classList.contains("dark");
-    applyColorMode(isDark ? "light" : "dark");
-  }
-
   function toggleFocusReading() {
     const next = !focusReading;
     setFocusReading(next);
@@ -126,7 +120,6 @@ export function ArticleReader({ blocks }: { blocks: ContentBlock[] }) {
         <button onClick={() => setContentWidth((w) => w === "narrow" ? "normal" : w === "normal" ? "wide" : "narrow")} aria-label={`ความกว้างเนื้อหา: ${contentWidth}`} title={`ความกว้าง: ${contentWidth}`}>{contentWidth === "wide" ? <Columns3 size={16} /> : <Columns2 size={16} />}</button>
         <button onClick={() => setLineHeight((l) => l === "compact" ? "normal" : l === "normal" ? "relaxed" : "compact")} aria-label={`ระยะห่างบรรทัด: ${lineHeight}`} title={`ระยะห่าง: ${lineHeight}`}><span aria-hidden="true" style={{ fontSize: ".7rem", fontWeight: 800 }}>≡</span></button>
         <button onClick={() => setAllExpanded((prev) => prev === null ? false : !prev)} aria-label={allExpanded ? "ปิด Toggle ทั้งหมด" : "เปิด Toggle ทั้งหมด"} title={allExpanded ? "ปิด Toggle ทั้งหมด" : "เปิด Toggle ทั้งหมด"}>{allExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button>
-        <button onClick={toggleTheme} aria-label="สลับธีมสว่างและมืด" title="สลับธีมสว่างและมืด"><Moon size={16} /><Sun className="sr-only" /></button>
         <button onClick={shareLink} aria-label="แชร์หรือคัดลอกลิงก์" title="แชร์หรือคัดลอกลิงก์">{shareStatus === "copied" ? <><Check size={16} /><span className="sr-only">คัดลอกแล้ว</span></> : shareStatus === "shared" ? <><Check size={16} /><span className="sr-only">แชร์แล้ว</span></> : <Share2 size={16} />}</button>
       </aside>
       {showBackToTop && <button className="back-to-top" onClick={scrollToTop} aria-label="กลับด้านบน" title="กลับด้านบน"><ArrowUp size={18} /></button>}

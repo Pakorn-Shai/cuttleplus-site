@@ -1,7 +1,7 @@
 export default function AdminLoading() {
   return (
     <main className="admin-content" aria-live="polite">
-      <span className="eyebrow">Knowledge Hub Admin</span>
+      <span className="eyebrow">Ideorin Hub Studio</span>
       <h1>กำลังโหลดพื้นที่จัดการ...</h1>
       <div className="stat-grid" style={{ marginTop: 28 }}>
         {[1, 2, 3].map((item) => (

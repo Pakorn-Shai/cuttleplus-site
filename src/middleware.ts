@@ -33,23 +33,23 @@ export function middleware(request: NextRequest) {
   const csp = [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-    "style-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https:",
     "img-src 'self' data: blob: https:",
-    "font-src 'self' data:",
+    "font-src 'self' data: https:",
     "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com",
     "connect-src 'self' https://api.opentyphoon.ai https://*.r2.cloudflarestorage.com",
     "media-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    "frame-ancestors 'self'",
   ].join("; ");
   response.headers.set("Content-Security-Policy", csp);
 
   // Prevent MIME sniffing
   response.headers.set("X-Content-Type-Options", "nosniff");
-  // Clickjacking protection (redundant with CSP frame-ancestors but defense-in-depth)
-  response.headers.set("X-Frame-Options", "DENY");
+  // Same-origin framing only (enables Theme Studio live iframe preview while blocking clickjacking)
+  response.headers.set("X-Frame-Options", "SAMEORIGIN");
   // Referrer policy for privacy
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
 

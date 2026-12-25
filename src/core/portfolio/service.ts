@@ -46,7 +46,7 @@ export const portfolioProfileSchema = z.object({
 export type PortfolioProfile = z.infer<typeof portfolioProfileSchema>;
 
 export const DEFAULT_PORTFOLIO_PROFILE: PortfolioProfile = {
-  fullName: "Pakorn · Knowledge & Creation Hub",
+  fullName: "Pakorn · Ideorin Hub",
   headline: "Data & Business Intelligence · Workflow Automation · Web & Creative Builder",
   location: "Bangkok, Thailand",
   summary: "ออกแบบระบบข้อมูล รายงาน BI, SQL Pipeline, Google Apps Script และเว็บแอปขนาดเล็กที่ช่วยลดงานซ้ำซ้อนและทำให้ความรู้เข้าถึงง่ายขึ้น",
@@ -78,7 +78,7 @@ export const DEFAULT_PORTFOLIO_PROFILE: PortfolioProfile = {
       period: "2022 – Present",
       summary: "พัฒนาคลังความรู้ส่วนตัว สื่อการสอนคณิตศาสตร์ และเครื่องมือเว็บเพื่อการเรียนรู้",
       highlights: [
-        "สร้าง Knowledge & Creation Hub ด้วย Next.js, TypeScript, Prisma และ PostgreSQL",
+        "สร้าง Ideorin Hub ด้วย Next.js, TypeScript, Prisma และ PostgreSQL",
         "พัฒนาเว็บแอปฝึกพิมพ์ (Thai Typing Lab) และเครื่องมือสุ่มข้อมูลแบบเน้นความเป็นส่วนตัว",
       ],
     },

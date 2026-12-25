@@ -53,12 +53,19 @@ const defaultNavigationItems: NavigationItem[] = [
 
 const legacyDefaultNavUrls = ["/knowledge", "/categories", "/tags", "/series", "/about"];
 
+const legacyBrandNames = new Set([
+  "Knowledge Hub",
+  "Knowledge & Creation Hub",
+  "CuttlePlus",
+  "CuttlePlus Hub",
+]);
+
 export const defaultSiteSettings: SiteSettings = {
-  siteName: "Knowledge & Creation Hub",
-  siteDescription: "คลังความรู้ บทเรียนวิดีโอ เครื่องมือเว็บ และพอร์ตโฟลิโอ — From Sketch to Reality",
+  siteName: "Ideorin Hub",
+  siteDescription: "พื้นที่รวมคลังความรู้ บทเรียนวิดีโอ เครื่องมือเว็บ และพอร์ตโฟลิโอ — From Sketch to Reality",
   footerText: "Every idea begins with a blank page.",
-  defaultMetaTitle: "Knowledge & Creation Hub",
-  defaultMetaDescription: "คลังความรู้ บทเรียนออนไลน์ เครื่องมือเว็บ และพอร์ตโฟลิโอ",
+  defaultMetaTitle: "Ideorin Hub",
+  defaultMetaDescription: "คลังความรู้ บทเรียนวิดีโอ เครื่องมือเว็บ และพอร์ตโฟลิโอ — Ideorin Hub",
   ogImageUrl: "",
   socialLinks: "[]",
   logoUrl: "",
@@ -86,6 +93,14 @@ export async function getSiteSettings(): Promise<SiteSettings> {
     const value = values.get(key);
     return [key, typeof value === "string" && value.trim() ? value : defaultSiteSettings[key]];
   })) as unknown as SiteSettings;
+
+  // Automatically upgrade untouched legacy default brand names to Ideorin Hub
+  if (legacyBrandNames.has(resolved.siteName.trim())) {
+    resolved.siteName = defaultSiteSettings.siteName;
+  }
+  if (legacyBrandNames.has(resolved.defaultMetaTitle.trim())) {
+    resolved.defaultMetaTitle = defaultSiteSettings.defaultMetaTitle;
+  }
 
   // Automatically upgrade untouched Phase I default navigation to the 4-section Phase II navigation
   try {

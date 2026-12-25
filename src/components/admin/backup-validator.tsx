@@ -15,7 +15,7 @@ interface BackupSummary {
 export function BackupValidator() {
   const [file, setFile] = useState<File | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const [message, setMessage] = useState("เลือกไฟล์ .json ที่ดาวน์โหลดจาก Knowledge Hub");
+  const [message, setMessage] = useState("เลือกไฟล์ .json ที่ดาวน์โหลดจาก Ideorin Hub");
 
   async function validate() {
     if (!file) return;
@@ -36,5 +36,5 @@ export function BackupValidator() {
     }
   }
 
-  return <div className={`backup-validator ${state}`}><label>ตรวจไฟล์ก่อน Restore<input type="file" accept="application/json,.json" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setState("idle"); setMessage(event.target.files?.[0]?.name ?? "เลือกไฟล์ .json ที่ดาวน์โหลดจาก Knowledge Hub"); }} /></label><button className="secondary-button" type="button" disabled={!file || state === "loading"} onClick={() => void validate()}><FileCheck2 size={14} /> {state === "loading" ? "กำลังตรวจ..." : "ตรวจไฟล์ Backup"}</button><p role={state === "error" ? "alert" : "status"}>{message}</p></div>;
+  return <div className={`backup-validator ${state}`}><label>ตรวจไฟล์ก่อน Restore<input type="file" accept="application/json,.json" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setState("idle"); setMessage(event.target.files?.[0]?.name ?? "เลือกไฟล์ .json ที่ดาวน์โหลดจาก Ideorin Hub"); }} /></label><button className="secondary-button" type="button" disabled={!file || state === "loading"} onClick={() => void validate()}><FileCheck2 size={14} /> {state === "loading" ? "กำลังตรวจ..." : "ตรวจไฟล์ Backup"}</button><p role={state === "error" ? "alert" : "status"}>{message}</p></div>;
 }

@@ -1,0 +1,40 @@
+/* ============================================================================
+   Ideorin Hub — Custom Theme Stylesheet Starter
+   วิธีใช้: ไปที่ Admin → ธีม (Theme Studio) → แท็บ "ลิงค์ CSS & Custom CSS"
+   แล้วใส่ลิงค์: /themes/custom-starter.css
+   หรือสร้างไฟล์ CSS ใหม่ใน public/themes/<your-theme>.css หรือโฮสต์ผ่าน HTTPS
+   ============================================================================ */
+
+/* 1) ตัวอย่างการปรับสีและฟอนต์ทั้งเว็บผ่าน CSS Variables */
+.public-theme {
+  /* --surface: #F7F5F0; */
+  /* --surface-2: #E8DFD0; */
+  /* --surface-soft: #FBF9F5; */
+  /* --ink: #252525; */
+  /* --muted: #6E6A63; */
+  /* --line: #E2D9C8; */
+  /* --accent: #F28C38; */
+  /* --accent-soft: #FDEBD7; */
+  /* --radius: 18px; */
+}
+
+/* 2) ตัวอย่างการปรับแต่งเฉพาะหน้า (Page-Scoped Selectors) */
+.public-theme[data-page="home"] .sketch-hero {
+  /* ตกแต่งส่วน Hero เฉพาะหน้าแรก */
+}
+
+.public-theme[data-page="knowledge"] .knowledge-card {
+  /* ตกแต่งการ์ดบทความเฉพาะหน้า Knowledge Base */
+}
+
+.public-theme[data-page="learning"] .learning-subject-card {
+  /* ตกแต่งการ์ดวิชาเฉพาะหน้า Learning Hub */
+}
+
+.public-theme[data-page="tools"] .tool-directory-card {
+  /* ตกแต่งการ์ดเครื่องมือเฉพาะหน้า Web Tools */
+}
+
+.public-theme[data-page="portfolio"] .portfolio-resume-glass {
+  /* ตกแต่งการ์ดเรซูเม่เฉพาะหน้า Portfolio */
+}

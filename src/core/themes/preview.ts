@@ -1,17 +1,17 @@
 import "server-only";
 
 import { cookies } from "next/headers";
-import { hasTheme } from "@/themes/registry";
+import { hasAnyTheme } from "./service";
 
 export const PREVIEW_THEME_COOKIE = "kh_theme_preview";
 
 /**
  * Returns the theme id currently being previewed by the owner, or null when
- * preview mode is inactive. Only registered theme ids are accepted so the
- * cookie can never force an unknown theme onto the public site.
+ * preview mode is inactive. Accepts both built-in and saved custom themes.
  */
 export async function getPreviewThemeId(): Promise<string | null> {
   const candidate = (await cookies()).get(PREVIEW_THEME_COOKIE)?.value;
-  if (!candidate || !hasTheme(candidate)) return null;
+  if (!candidate) return null;
+  if (!(await hasAnyTheme(candidate))) return null;
   return candidate;
 }
