@@ -21,7 +21,7 @@ export interface SearchResult extends KnowledgeContent {
 
 export interface ContentRepository {
   listPublic(): Promise<KnowledgeContent[]>;
-  listPublishedRoutes(): Promise<KnowledgeContent[]>;
+  listPublishedRoutes(): Promise<{ slug: string }[]>;
   listAll(): Promise<KnowledgeContent[]>;
   findById(id: string): Promise<KnowledgeContent | null>;
   findPublicBySlug(slug: string): Promise<KnowledgeContent | null>;
@@ -71,11 +71,10 @@ class PrismaContentRepository implements ContentRepository {
   }
 
   async listPublishedRoutes() {
-    const contents = await prisma.content.findMany({
+    return prisma.content.findMany({
       where: { visibility: { not: "PRIVATE" }, status: "PUBLISHED", deletedAt: null },
-      include: contentInclude,
+      select: { slug: true },
     });
-    return contents.map(mapContent);
   }
 
   async listAll() {

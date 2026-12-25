@@ -1,11 +1,20 @@
 -- Phase II Hub Expansion: SEO/Agent metadata on Content, Category link on Series,
 -- AgentApiKey, LearningSubject, LearningLesson, and PortfolioProject.
 
--- CreateEnum
-CREATE TYPE "LearningTrack" AS ENUM ('PRIMARY', 'LOWER_SECONDARY', 'UPPER_SECONDARY', 'WORK_SKILLS');
+-- CreateEnum (idempotent)
+DO $$
+BEGIN
+  CREATE TYPE "LearningTrack" AS ENUM ('PRIMARY', 'LOWER_SECONDARY', 'UPPER_SECONDARY', 'WORK_SKILLS');
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
 
--- CreateEnum
-CREATE TYPE "ProjectStatus" AS ENUM ('COMPLETED', 'IN_PROGRESS', 'PROTOTYPE', 'ARCHIVED');
+DO $$
+BEGIN
+  CREATE TYPE "ProjectStatus" AS ENUM ('COMPLETED', 'IN_PROGRESS', 'PROTOTYPE', 'ARCHIVED');
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
 
 -- AlterTable: Content
 ALTER TABLE "Content"
@@ -20,7 +29,7 @@ ALTER TABLE "Series"
   ADD COLUMN IF NOT EXISTS "categoryId" TEXT;
 
 -- CreateTable: AgentApiKey
-CREATE TABLE "AgentApiKey" (
+CREATE TABLE IF NOT EXISTS "AgentApiKey" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "keyPrefix" TEXT NOT NULL,
@@ -36,7 +45,7 @@ CREATE TABLE "AgentApiKey" (
 );
 
 -- CreateTable: LearningSubject
-CREATE TABLE "LearningSubject" (
+CREATE TABLE IF NOT EXISTS "LearningSubject" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "slug" TEXT NOT NULL,
@@ -55,7 +64,7 @@ CREATE TABLE "LearningSubject" (
 );
 
 -- CreateTable: LearningLesson
-CREATE TABLE "LearningLesson" (
+CREATE TABLE IF NOT EXISTS "LearningLesson" (
     "id" TEXT NOT NULL,
     "subjectId" TEXT NOT NULL,
     "title" TEXT NOT NULL,
@@ -79,7 +88,7 @@ CREATE TABLE "LearningLesson" (
 );
 
 -- CreateTable: PortfolioProject
-CREATE TABLE "PortfolioProject" (
+CREATE TABLE IF NOT EXISTS "PortfolioProject" (
     "id" TEXT NOT NULL,
     "title" TEXT NOT NULL,
     "slug" TEXT NOT NULL,
@@ -104,20 +113,37 @@ CREATE TABLE "PortfolioProject" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Content_agentRequestId_key" ON "Content"("agentRequestId");
-CREATE INDEX "Content_publishedAt_idx" ON "Content"("publishedAt");
-CREATE INDEX "Series_categoryId_idx" ON "Series"("categoryId");
-CREATE UNIQUE INDEX "AgentApiKey_keyHash_key" ON "AgentApiKey"("keyHash");
-CREATE UNIQUE INDEX "LearningSubject_slug_key" ON "LearningSubject"("slug");
-CREATE INDEX "LearningSubject_track_sortOrder_idx" ON "LearningSubject"("track", "sortOrder");
-CREATE UNIQUE INDEX "LearningLesson_subjectId_slug_key" ON "LearningLesson"("subjectId", "slug");
-CREATE INDEX "LearningLesson_subjectId_position_idx" ON "LearningLesson"("subjectId", "position");
-CREATE INDEX "LearningLesson_status_visibility_idx" ON "LearningLesson"("status", "visibility");
-CREATE UNIQUE INDEX "PortfolioProject_slug_key" ON "PortfolioProject"("slug");
-CREATE INDEX "PortfolioProject_status_visibility_idx" ON "PortfolioProject"("status", "visibility");
-CREATE INDEX "PortfolioProject_sortOrder_idx" ON "PortfolioProject"("sortOrder");
+CREATE UNIQUE INDEX IF NOT EXISTS "Content_agentRequestId_key" ON "Content"("agentRequestId");
+CREATE INDEX IF NOT EXISTS "Content_publishedAt_idx" ON "Content"("publishedAt");
+CREATE INDEX IF NOT EXISTS "Series_categoryId_idx" ON "Series"("categoryId");
+CREATE UNIQUE INDEX IF NOT EXISTS "AgentApiKey_keyHash_key" ON "AgentApiKey"("keyHash");
+CREATE UNIQUE INDEX IF NOT EXISTS "LearningSubject_slug_key" ON "LearningSubject"("slug");
+CREATE INDEX IF NOT EXISTS "LearningSubject_track_sortOrder_idx" ON "LearningSubject"("track", "sortOrder");
+CREATE UNIQUE INDEX IF NOT EXISTS "LearningLesson_subjectId_slug_key" ON "LearningLesson"("subjectId", "slug");
+CREATE INDEX IF NOT EXISTS "LearningLesson_subjectId_position_idx" ON "LearningLesson"("subjectId", "position");
+CREATE INDEX IF NOT EXISTS "LearningLesson_status_visibility_idx" ON "LearningLesson"("status", "visibility");
+CREATE UNIQUE INDEX IF NOT EXISTS "PortfolioProject_slug_key" ON "PortfolioProject"("slug");
+CREATE INDEX IF NOT EXISTS "PortfolioProject_status_visibility_idx" ON "PortfolioProject"("status", "visibility");
+CREATE INDEX IF NOT EXISTS "PortfolioProject_sortOrder_idx" ON "PortfolioProject"("sortOrder");
 
--- AddForeignKey
-ALTER TABLE "Content" ADD CONSTRAINT "Content_agentKeyId_fkey" FOREIGN KEY ("agentKeyId") REFERENCES "AgentApiKey"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "Series" ADD CONSTRAINT "Series_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "Category"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "LearningLesson" ADD CONSTRAINT "LearningLesson_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "LearningSubject"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- AddForeignKey (idempotent)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Content_agentKeyId_fkey') THEN
+    ALTER TABLE "Content" ADD CONSTRAINT "Content_agentKeyId_fkey" FOREIGN KEY ("agentKeyId") REFERENCES "AgentApiKey"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Series_categoryId_fkey') THEN
+    ALTER TABLE "Series" ADD CONSTRAINT "Series_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "Category"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'LearningLesson_subjectId_fkey') THEN
+    ALTER TABLE "LearningLesson" ADD CONSTRAINT "LearningLesson_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "LearningSubject"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+END $$;
