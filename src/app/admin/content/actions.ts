@@ -273,7 +273,7 @@ export async function bulkInboxAction(formData: FormData) {
   const status = parsed.data.action === "draft" ? "DRAFT" : "ARCHIVED";
   await prisma.$transaction(async (tx) => {
     await tx.content.updateMany({ where: { id: { in: ids }, status: "INBOX" }, data: { status } });
-    await tx.auditLog.create({ data: { userId: owner.id, action: `INBOX_BULK_${status}`, entityType: "Content", entityId: ids.join(","), detail: `${ids.length} items moved to ${status}` } });
+    await tx.auditLog.create({ data: { userId: owner.id, action: `INBOX_BULK_${status}`, entityType: "Content", entityId: ids.join(","), metadataJson: { detail: `${ids.length} items moved to ${status}`, count: ids.length } } });
   });
   revalidatePath("/admin/inbox");
   revalidatePath("/admin");

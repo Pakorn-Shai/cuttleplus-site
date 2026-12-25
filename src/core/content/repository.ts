@@ -5,12 +5,13 @@ import { prisma } from "@/lib/prisma";
 import { blocksPlainText, buildContentArtifacts, parseStoredDocument } from "./document";
 import type { CategorySummary, CollectionDetail, CollectionSummary, ContentKind, ContentStatus, KnowledgeContent, RelatedContentSummary, SeriesDetail, SeriesNavigation, SourceSummary, SeriesSummary, TagSummary } from "./types";
 
-export type SearchSort = "relevance" | "updated";
+export type SearchSort = "published" | "relevance" | "updated";
 
 export interface SearchOptions {
   sort?: SearchSort;
   type?: string;
   category?: string;
+  series?: string;
   tag?: string;
 }
 
@@ -41,6 +42,11 @@ export interface ContentRepository {
 
 const contentInclude = {
   category: true,
+  coverMedia: true,
+  seriesItems: {
+    include: { series: { select: { name: true, slug: true, visibility: true } } },
+    orderBy: { position: "asc" },
+  },
   tags: { include: { tag: true } },
   sources: true,
   outgoingRelations: { include: { targetContent: { select: { id: true, title: true, slug: true } } } },
@@ -59,7 +65,7 @@ class PrismaContentRepository implements ContentRepository {
     const contents = await prisma.content.findMany({
       where: publicContentWhere,
       include: contentInclude,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ publishedAt: "desc" }, { updatedAt: "desc" }],
     });
     return contents.map(mapContent);
   }
@@ -92,15 +98,21 @@ class PrismaContentRepository implements ContentRepository {
 
   async searchPublic(query: string, options?: SearchOptions) {
     const term = query.trim().toLocaleLowerCase("th");
-    const sort = options?.sort ?? "relevance";
+    const sort = options?.sort ?? (term ? "relevance" : "published");
     let contents = await this.listPublic();
 
-    // Apply type/category/tag filters
+    // Apply type/category/series/tag filters
     if (options?.type) contents = contents.filter((c) => c.type === options.type);
     if (options?.category) contents = contents.filter((c) => c.category.slug === options.category);
+    if (options?.series) contents = contents.filter((c) => c.series?.slug === options.series);
     if (options?.tag) contents = contents.filter((c) => c.tags.includes(options.tag!));
 
-    if (!term) return sort === "updated" ? contents : contents;
+    if (!term) {
+      if (sort === "updated") {
+        return [...contents].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      }
+      return [...contents].sort((a, b) => (b.publishedAt ?? b.updatedAt).localeCompare(a.publishedAt ?? a.updatedAt));
+    }
 
     // Build search tokens for flexible matching (prefix-aware)
     const searchTokens = term.split(/\s+/).filter(Boolean);
@@ -167,6 +179,12 @@ class PrismaContentRepository implements ContentRepository {
 
     const matched = scored.filter((r) => r.score >= 0);
 
+    if (sort === "published") {
+      return matched
+        .sort((a, b) => (b.item.publishedAt ?? b.item.updatedAt).localeCompare(a.item.publishedAt ?? a.item.updatedAt))
+        .map((r) => ({ ...r.item, matchSnippet: r.snippet || undefined }));
+    }
+
     if (sort === "updated") {
       return matched
         .sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt))
@@ -174,7 +192,7 @@ class PrismaContentRepository implements ContentRepository {
     }
 
     return matched
-      .sort((a, b) => b.score - a.score || b.item.updatedAt.localeCompare(a.item.updatedAt))
+      .sort((a, b) => b.score - a.score || (b.item.publishedAt ?? b.item.updatedAt).localeCompare(a.item.publishedAt ?? a.item.updatedAt))
       .map((r) => ({ ...r.item, matchSnippet: r.snippet || undefined }));
   }
 
@@ -183,7 +201,7 @@ class PrismaContentRepository implements ContentRepository {
     return categories.map((category) => ({
       name: category.name,
       slug: category.slug,
-      color: category.color ?? "#6d5dfc",
+      color: category.color ?? "#F28C38",
       icon: category.icon ?? "BookOpen",
     }));
   }
@@ -229,7 +247,7 @@ class PrismaContentRepository implements ContentRepository {
     const contents = await prisma.content.findMany({
       where: { ...publicContentWhere, tags: { some: { tag: { slug } } } },
       include: contentInclude,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ publishedAt: "desc" }, { updatedAt: "desc" }],
     });
     return contents.map(mapContent);
   }
@@ -242,6 +260,7 @@ class PrismaContentRepository implements ContentRepository {
         slug: true,
         description: true,
         coverUrl: true,
+        category: { select: { slug: true, name: true } },
         _count: { select: { items: { where: { content: publicContentWhere } } } },
       },
       orderBy: { updatedAt: "desc" },
@@ -250,7 +269,9 @@ class PrismaContentRepository implements ContentRepository {
       name: item.name,
       slug: item.slug,
       description: item.description ?? "",
-      coverUrl: (item as { coverUrl?: string | null }).coverUrl ?? undefined,
+      coverUrl: item.coverUrl ?? undefined,
+      categorySlug: item.category?.slug,
+      categoryName: item.category?.name,
       contentCount: item._count.items,
     }));
   }
@@ -259,6 +280,7 @@ class PrismaContentRepository implements ContentRepository {
     const series = await prisma.series.findFirst({
       where: { slug, visibility: { not: "PRIVATE" } },
       include: {
+        category: { select: { slug: true, name: true } },
         items: {
           include: { content: { include: contentInclude } },
           orderBy: { position: "asc" },
@@ -277,6 +299,8 @@ class PrismaContentRepository implements ContentRepository {
       slug: series.slug,
       description: series.description ?? "",
       coverUrl: series.coverUrl ?? undefined,
+      categorySlug: series.category?.slug,
+      categoryName: series.category?.name,
       contentCount: items.length,
       visibility: series.visibility.toLowerCase() as SeriesDetail["visibility"],
       items,
@@ -430,20 +454,32 @@ function generateSnippet(text: string, tokens: string[]): string {
 
 function mapContent(content: ContentRecord): KnowledgeContent {
   const artifacts = buildContentArtifacts(parseStoredDocument(content.contentJson).readerBlocks);
+  const publicSeriesItem = content.seriesItems.find((item) => item.series.visibility === "PUBLIC") ?? content.seriesItems[0];
   return {
     id: content.id,
     title: content.title,
+    subtitle: content.subtitle ?? undefined,
     slug: content.slug,
     excerpt: content.excerpt ?? "",
+    coverImage: content.coverMedia?.publicUrl ?? undefined,
+    coverAlt: content.coverMedia?.altText ?? undefined,
+    seoTitle: content.seoTitle ?? undefined,
+    seoDescription: content.seoDescription ?? undefined,
+    ogImageUrl: content.ogImageUrl ?? undefined,
     type: mapContentType(content.contentType),
     status: mapStatus(content.status),
     visibility: content.visibility.toLowerCase() as KnowledgeContent["visibility"],
     category: content.category ? {
       name: content.category.name,
       slug: content.category.slug,
-      color: content.category.color ?? "#6d5dfc",
+      color: content.category.color ?? "#F28C38",
       icon: content.category.icon ?? "BookOpen",
-    } : { name: "ยังไม่จัดหมวด", slug: "uncategorized", color: "#71717f", icon: "BookOpen" },
+    } : { name: "ยังไม่จัดหมวด", slug: "uncategorized", color: "#929292", icon: "BookOpen" },
+    series: publicSeriesItem ? {
+      name: publicSeriesItem.series.name,
+      slug: publicSeriesItem.series.slug,
+      position: publicSeriesItem.position + 1,
+    } : undefined,
     tags: content.tags.map(({ tag }) => tag.name),
     readingTime: content.readingTime,
     updatedAt: content.updatedAt.toISOString().slice(0, 10),
@@ -452,13 +488,14 @@ function mapContent(content: ContentRecord): KnowledgeContent {
     featured: content.featured,
     blocks: artifacts.blocks,
     headings: artifacts.headings,
-    sources: mapSources((content as ContentRecord & { sources: { id: string; url: string; title: string | null; author: string | null; publisher: string | null; publishedAt: Date | null; accessedAt: Date | null; sourceType: string | null; note: string | null; verified: boolean }[] }).sources ?? []),
-    relatedContent: mapRelations((content as ContentRecord & { outgoingRelations: { relationType: string; targetContent: { id: string; title: string; slug: string } }[] }).outgoingRelations ?? []),
+    sources: mapSources(content.sources ?? []),
+    relatedContent: mapRelations(content.outgoingRelations ?? []),
   };
 }
 
 function mapStatus(status: ContentRecord["status"]): ContentStatus {
   if (status === "INBOX") return "inbox";
+  if (status === "IN_REVIEW") return "in_review";
   if (status === "SCHEDULED") return "scheduled";
   if (status === "PUBLISHED") return "published";
   if (status === "ARCHIVED" || status === "DELETED") return "archived";

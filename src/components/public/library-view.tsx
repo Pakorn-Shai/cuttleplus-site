@@ -16,7 +16,7 @@ function readStored<T extends string>(key: string, valid: readonly T[], fallback
   return stored && valid.includes(stored) ? stored : fallback;
 }
 
-export function LibraryView({ contents, preFiltered = false, view: externalView, density: externalDensity }: { contents: KnowledgeContent[]; preFiltered?: boolean; view?: ViewMode; density?: DensityMode }) {
+export function LibraryView({ contents, preFiltered = false, view: externalView, density: externalDensity, totalCount, sortLabel = "เผยแพร่ล่าสุด" }: { contents: KnowledgeContent[]; preFiltered?: boolean; view?: ViewMode; density?: DensityMode; totalCount?: number; sortLabel?: string }) {
   const [internalView, setInternalView] = useState<ViewMode>(() => readStored("kh-library-view", ["card", "list"] as const, "card"));
   const [internalDensity, setInternalDensity] = useState<DensityMode>(() => readStored("kh-library-density", ["compact", "standard", "comfortable"] as const, "standard"));
   const [query, setQuery] = useState("");
@@ -45,6 +45,8 @@ export function LibraryView({ contents, preFiltered = false, view: externalView,
     });
   }, [contents, query, category, preFiltered]);
 
+  const count = totalCount ?? filtered.length;
+
   return (
     <>
       {!preFiltered && (
@@ -65,8 +67,8 @@ export function LibraryView({ contents, preFiltered = false, view: externalView,
         </div>
       )}
       <section className={`library-content container density-${density}`}>
-        <p className="result-count">พบ {filtered.length} รายการ · เรียงตามอัปเดตล่าสุด</p>
-        {filtered.length === 0 ? <div className="empty-state"><Search size={28} /><h2>ยังไม่พบเนื้อหาที่ตรงกัน</h2><p>ลองเปลี่ยนคำค้นหรือเลือกหมวดหมู่อื่น</p></div> : view === "card" ? (
+        <p className="result-count">พบ {count} รายการ · เรียงตาม{sortLabel}</p>
+        {filtered.length === 0 ? <div className="empty-state"><Search size={28} /><h2>ยังไม่พบเนื้อหาที่ตรงกัน</h2><p>ลองเปลี่ยนคำค้น หมวดหมู่ หรือ Series อื่น</p></div> : view === "card" ? (
           <div className={`content-grid density-${density}`}>{filtered.map((content) => <KnowledgeCard content={content} key={content.id} />)}</div>
         ) : (
           <div className={`content-list density-${density}`}>{filtered.map((content) => <Link className="knowledge-list-item" href={`/knowledge/${content.slug}`} key={content.id}>

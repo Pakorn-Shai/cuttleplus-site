@@ -1,14 +1,29 @@
 import Link from "next/link";
-import { Archive, BookOpen, Boxes, FileText, FolderTree, Image, Inbox, LayoutDashboard, ListOrdered, LogOut, Palette, Search, Settings, Shield, Sparkles, Tags } from "lucide-react";
+import { Archive, BookOpen, Bot, Boxes, Briefcase, FileText, FolderTree, GraduationCap, Image, Inbox, LayoutDashboard, ListOrdered, LogOut, Palette, Search, Settings, Shield, Sparkles, Tags } from "lucide-react";
 import type { Route } from "next";
 import { logoutAction } from "@/app/login/actions";
 import { AdminMobileNav } from "./admin-mobile-nav";
 
 const mainLinks = [
-  ["ภาพรวม", "/admin", LayoutDashboard], ["กล่องรับเข้า", "/admin/inbox", Inbox], ["เนื้อหาทั้งหมด", "/admin/content", FileText],
+  ["ภาพรวม", "/admin", LayoutDashboard],
+  ["คิวตรวจ & Agent", "/admin/agent", Bot],
+  ["กล่องรับเข้า", "/admin/inbox", Inbox],
+  ["เนื้อหาทั้งหมด", "/admin/content", FileText],
 ] as const;
+
+const hubLinks = [
+  ["Learning Hub", "/admin/learning", GraduationCap],
+  ["Portfolio & เรซูเม่", "/admin/portfolio", Briefcase],
+] as const;
+
 const manageLinks = [
-  ["หมวดหมู่", "/admin/categories", FolderTree], ["แท็ก", "/admin/tags", Tags], ["Series", "/admin/series", ListOrdered], ["ชุดความรู้", "/admin/collections", Boxes], ["คลังสื่อ", "/admin/media", Image], ["AI Workspace", "/admin/ai", Sparkles], ["ธีม", "/admin/themes", Palette],
+  ["หมวดหมู่", "/admin/categories", FolderTree],
+  ["Series", "/admin/series", ListOrdered],
+  ["แท็ก", "/admin/tags", Tags],
+  ["ชุดความรู้", "/admin/collections", Boxes],
+  ["คลังสื่อ", "/admin/media", Image],
+  ["AI Workspace", "/admin/ai", Sparkles],
+  ["ธีม", "/admin/themes", Palette],
 ] as const;
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -16,8 +31,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     <aside className="admin-sidebar">
       <div className="admin-brand"><Link className="brand" href="/admin"><span className="brand-mark"><BookOpen size={18} /></span><span>Knowledge Hub</span></Link><small>Admin workspace</small></div>
       <nav className="admin-nav" aria-label="เมนูผู้ดูแล">
-        {mainLinks.map(([label, href, Icon]) => <Link href={href} key={href}><Icon size={17} /><span>{label}</span></Link>)}
-        <p className="admin-nav-label">จัดการ</p>
+        {mainLinks.map(([label, href, Icon]) => <Link href={href as Route} key={href}><Icon size={17} /><span>{label}</span></Link>)}
+        <p className="admin-nav-label">ส่วนหน้าบ้าน (Phase II)</p>
+        {hubLinks.map(([label, href, Icon]) => <Link href={href as Route} key={href}><Icon size={17} /><span>{label}</span></Link>)}
+        <p className="admin-nav-label">จัดการคลังความรู้</p>
         {manageLinks.map(([label, href, Icon]) => <Link href={href as Route} key={href}><Icon size={17} /><span>{label}</span></Link>)}
         <p className="admin-nav-label">ระบบ</p>
         <Link href="/admin/settings"><Settings size={17} /><span>ตั้งค่าเว็บไซต์</span></Link>

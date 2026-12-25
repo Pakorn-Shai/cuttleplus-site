@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { publishDueScheduledContent } from "@/core/content/scheduler";
 import { getOwnerSession } from "@/lib/auth";
@@ -7,13 +8,11 @@ import { consumeRateLimit } from "@/lib/rate-limit";
 /**
  * Cron endpoint that publishes content whose `scheduledAt` has passed.
  *
+ * Supports both GET (Vercel Schedules / Cron) and POST (manual trigger / external cron).
  * Authentication is one of:
  *   1. A valid owner session (manual trigger from the admin), or
- *   2. `Authorization: Bearer <SCHEDULER_SECRET>` for external cron callers
- *      (Vercel Cron, GitHub Actions, system cron, etc.).
- *
- * The job is idempotent, so it is safe to invoke frequently; a content item
- * can only ever be published once regardless of how many times this runs.
+ *   2. `Authorization: Bearer <CRON_SECRET>` (Vercel Schedules / Cron), or
+ *   3. `Authorization: Bearer <SCHEDULER_SECRET>` (external cron callers).
  */
 
 function tokenMatches(supplied: string, expected: string): boolean {
@@ -22,12 +21,15 @@ function tokenMatches(supplied: string, expected: string): boolean {
   return suppliedBuffer.length === expectedBuffer.length && timingSafeEqual(suppliedBuffer, expectedBuffer);
 }
 
-export async function POST(request: Request) {
+async function handleScheduledPublish(request: Request) {
   const owner = await getOwnerSession();
-  const secret = process.env.SCHEDULER_SECRET;
   const authorization = request.headers.get("authorization") ?? "";
-  const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : "";
-  const authorizedByToken = Boolean(secret && bearerToken && tokenMatches(bearerToken, secret));
+  const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
+
+  const validSecrets = [process.env.CRON_SECRET, process.env.SCHEDULER_SECRET].filter(
+    (s): s is string => typeof s === "string" && s.length >= 16,
+  );
+  const authorizedByToken = Boolean(bearerToken && validSecrets.some((secret) => tokenMatches(bearerToken, secret)));
 
   if (!owner && !authorizedByToken) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -41,8 +43,24 @@ export async function POST(request: Request) {
 
   try {
     const summary = await publishDueScheduledContent();
+    if (summary.published > 0) {
+      revalidatePath("/");
+      revalidatePath("/knowledge");
+      revalidatePath("/sitemap.xml");
+      revalidatePath("/llms.txt");
+      revalidatePath("/admin");
+      revalidatePath("/admin/content");
+    }
     return NextResponse.json({ status: "ok", summary });
   } catch {
     return NextResponse.json({ error: "Scheduler ล้มเหลว กรุณาลองใหม่หรือตรวจ log" }, { status: 500 });
   }
+}
+
+export async function GET(request: Request) {
+  return handleScheduledPublish(request);
+}
+
+export async function POST(request: Request) {
+  return handleScheduledPublish(request);
 }

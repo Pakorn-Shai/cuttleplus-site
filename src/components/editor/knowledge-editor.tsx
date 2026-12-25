@@ -49,17 +49,22 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
   const [errorMessage, setErrorMessage] = useState("");
   const [contentId, setContentId] = useState(initialDraft?.id);
   const [title, setTitle] = useState(initialDraft?.title ?? "บทความใหม่ที่กำลังเรียนรู้");
+  const [subtitle, setSubtitle] = useState(initialDraft?.subtitle ?? "");
   const [slug, setSlug] = useState(initialDraft?.slug ?? "บทความใหม่ที่กำลังเรียนรู้");
   const [excerpt, setExcerpt] = useState(initialDraft?.excerpt ?? "");
   const [categorySlug, setCategorySlug] = useState(initialDraft?.categorySlug ?? "");
+  const [coverMediaId, setCoverMediaId] = useState(initialDraft?.coverMediaId ?? "");
+  const [seoTitle, setSeoTitle] = useState(initialDraft?.seoTitle ?? "");
+  const [seoDescription, setSeoDescription] = useState(initialDraft?.seoDescription ?? "");
+  const [ogImageUrl, setOgImageUrl] = useState(initialDraft?.ogImageUrl ?? "");
   const [tags, setTags] = useState(initialDraft?.tags.join(", ") ?? "");
   const [visibility, setVisibility] = useState<EditorDraft["visibility"]>(initialDraft?.visibility ?? "private");
   const [contentType, setContentType] = useState<EditorContentType>(initialDraft?.contentType ?? "KNOWLEDGE_NOTE");
   const [learningBlocks, setLearningBlocks] = useState<LearningBlock[]>(initialDraft?.learningBlocks ?? []);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saving = useRef(false);
-  const stateRef = useRef({ contentId, title, slug, excerpt, categorySlug, tags, visibility, contentType, learningBlocks });
-  stateRef.current = { contentId, title, slug, excerpt, categorySlug, tags, visibility, contentType, learningBlocks };
+  const stateRef = useRef({ contentId, title, subtitle, slug, excerpt, categorySlug, coverMediaId, seoTitle, seoDescription, ogImageUrl, tags, visibility, contentType, learningBlocks });
+  stateRef.current = { contentId, title, subtitle, slug, excerpt, categorySlug, coverMediaId, seoTitle, seoDescription, ogImageUrl, tags, visibility, contentType, learningBlocks };
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
@@ -97,14 +102,14 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
 
   function learningSlashItems() {
     return [
-      { title: "Executable SQL", subtext: "Run with DuckDB or SQLite and save reviewed output", aliases: ["sql", "duckdb", "sqlite"], group: "Learning Examples", icon: <Database size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("executable-code")) as never) },
-      { title: "Formula Example", subtext: "DAX, Power Query M, Excel, or Google Sheets", aliases: ["formula", "dax", "excel"], group: "Learning Examples", icon: <Braces size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("formula-example")) as never) },
-      { title: "Automation Script", subtext: "VBA or Google Apps Script with saved output", aliases: ["vba", "apps script", "automation"], group: "Learning Examples", icon: <Workflow size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("automation-script")) as never) },
-      { title: "Callout", subtext: "Highlight note, tip, or warning", aliases: ["note", "tip", "warning", "aside"], group: "Rich Blocks", icon: <AlertTriangle size={18} />, onItemClick: () => editor.insertBlocks([{ type: "calloutBlock", props: { tone: "note", title: "Note" }, content: [{ type: "text", text: "ข้อความ callout", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
-      { title: "Toggle", subtext: "Collapsible section for details", aliases: ["details", "collapse", "expand"], group: "Rich Blocks", icon: <ChevronDown size={18} />, onItemClick: () => editor.insertBlocks([{ type: "toggleBlock", props: { title: "คลิกเพื่อเปิด", open: false }, content: [{ type: "text", text: "เนื้อหาที่ซ่อนอยู่", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
-      { title: "Quote", subtext: "Blockquote with optional attribution", aliases: ["blockquote", "cite"], group: "Rich Blocks", icon: <Quote size={18} />, onItemClick: () => editor.insertBlocks([{ type: "quoteBlock", props: { attribution: "" }, content: [{ type: "text", text: "ข้อความอ้างอิง", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
-      { title: "Image", subtext: "Embed image from URL or Media Library", aliases: ["img", "picture", "photo"], group: "Rich Blocks", icon: <Image size={18} />, onItemClick: () => editor.insertBlocks([{ type: "imageBlock", props: { src: "", alt: "", caption: "", width: 0, height: 0 } }] as never, editor.document.at(-1)!, "after") },
-      { title: "Embed", subtext: "YouTube, Vimeo, or external link", aliases: ["youtube", "video", "iframe"], group: "Rich Blocks", icon: <Link2 size={18} />, onItemClick: () => editor.insertBlocks([{ type: "embedBlock", props: { url: "", embedType: "youtube", caption: "" } }] as never, editor.document.at(-1)!, "after") },
+      { title: "Executable SQL", subtext: "Run with DuckDB or SQLite and save reviewed output", aliases: ["sql", "duckdb", "sqlite", "โค้ด", "คิวรี"], group: "Learning Examples", icon: <Database size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("executable-code")) as never) },
+      { title: "Formula Example", subtext: "DAX, Power Query M, Excel, or Google Sheets", aliases: ["formula", "dax", "excel", "สูตร"], group: "Learning Examples", icon: <Braces size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("formula-example")) as never) },
+      { title: "Automation Script", subtext: "VBA or Google Apps Script with saved output", aliases: ["vba", "apps script", "automation", "สคริปต์"], group: "Learning Examples", icon: <Workflow size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("automation-script")) as never) },
+      { title: "Callout / กล่องข้อความ", subtext: "Highlight note, tip, or warning", aliases: ["note", "tip", "warning", "aside", "กล่องข้อความ", "หมายเหตุ"], group: "Rich Blocks", icon: <AlertTriangle size={18} />, onItemClick: () => editor.insertBlocks([{ type: "calloutBlock", props: { tone: "note", title: "Note" }, content: [{ type: "text", text: "ข้อความ callout", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
+      { title: "Toggle / พับหัวข้อ", subtext: "Collapsible section for details", aliases: ["details", "collapse", "expand", "พับหัวข้อ"], group: "Rich Blocks", icon: <ChevronDown size={18} />, onItemClick: () => editor.insertBlocks([{ type: "toggleBlock", props: { title: "คลิกเพื่อเปิด", open: false }, content: [{ type: "text", text: "เนื้อหาที่ซ่อนอยู่", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
+      { title: "Quote / คำพูด", subtext: "Blockquote with optional attribution", aliases: ["blockquote", "cite", "คำพูด", "อ้างอิง"], group: "Rich Blocks", icon: <Quote size={18} />, onItemClick: () => editor.insertBlocks([{ type: "quoteBlock", props: { attribution: "" }, content: [{ type: "text", text: "ข้อความอ้างอิง", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
+      { title: "Image / รูปภาพ", subtext: "Embed image from URL or Media Library", aliases: ["img", "picture", "photo", "รูปภาพ"], group: "Rich Blocks", icon: <Image size={18} />, onItemClick: () => editor.insertBlocks([{ type: "imageBlock", props: { src: "", alt: "", caption: "", width: 0, height: 0 } }] as never, editor.document.at(-1)!, "after") },
+      { title: "Embed / ยูทูบ", subtext: "YouTube, Vimeo, or external link", aliases: ["youtube", "video", "iframe", "ยูทูบ", "วิดีโอ"], group: "Rich Blocks", icon: <Link2 size={18} />, onItemClick: () => editor.insertBlocks([{ type: "embedBlock", props: { url: "", embedType: "youtube", caption: "" } }] as never, editor.document.at(-1)!, "after") },
     ];
   }
 
@@ -125,9 +130,14 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
         body: JSON.stringify({
           id: current.contentId,
           title: current.title,
+          subtitle: current.subtitle,
           slug: current.slug,
           excerpt: current.excerpt,
           categorySlug: current.categorySlug,
+          coverMediaId: current.coverMediaId || undefined,
+          seoTitle: current.seoTitle,
+          seoDescription: current.seoDescription,
+          ogImageUrl: current.ogImageUrl,
           tags: current.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
           visibility: current.visibility,
           contentType: current.contentType,
@@ -178,10 +188,16 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
         <h3>ข้อมูลเนื้อหา</h3>
         <div className="meta-field"><label>ประเภทบทความ</label><select value={contentType} onChange={(event) => { setContentType(event.target.value as EditorContentType); scheduleSave(); }}>{Object.entries(contentTypeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
         <div className="meta-field"><label>Slug</label><input value={slug} onChange={(event) => { setSlug(event.target.value); scheduleSave(); }} /></div>
+        <div className="meta-field"><label>Subtitle (หัวข้อย่อย)</label><input value={subtitle} onChange={(event) => { setSubtitle(event.target.value); scheduleSave(); }} placeholder="คำขยายหัวข้อแบบสั้น" /></div>
         <div className="meta-field"><label>หมวดหมู่</label><select value={categorySlug} onChange={(event) => { setCategorySlug(event.target.value); scheduleSave(); }}><option value="">ยังไม่กำหนด</option>{taxonomy.categories.map((category) => <option value={category.slug} key={category.slug}>{category.name}</option>)}</select></div>
+        <div className="meta-field"><label>ภาพปก (Cover Media)</label><select value={coverMediaId} onChange={(event) => { setCoverMediaId(event.target.value); scheduleSave(); }}><option value="">ไม่ใช้ภาพปก</option>{taxonomy.media.map((m) => <option value={m.id} key={m.id}>{m.fileName}</option>)}</select></div>
         <div className="meta-field"><label>Tags</label><input value={tags} list="known-tags" onChange={(event) => { setTags(event.target.value); scheduleSave(); }} placeholder="คั่นแต่ละ tag ด้วย comma" /><datalist id="known-tags">{taxonomy.tags.map((tag) => <option value={tag} key={tag} />)}</datalist></div>
         <div className="meta-field"><label>Excerpt</label><textarea value={excerpt} onChange={(event) => { setExcerpt(event.target.value); scheduleSave(); }} placeholder="คำอธิบายสั้นสำหรับหน้า Library" /></div>
-        <div className="meta-field"><label>Visibility</label><select value={visibility} onChange={(event) => { setVisibility(event.target.value as EditorDraft["visibility"]); scheduleSave(); }}><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></div>
+        <div className="meta-field"><label>Visibility</label><select value={visibility} onChange={(event) => { setVisibility(event.target.value as EditorDraft["visibility"]); scheduleSave(); }}><option value="private">Private (ส่วนตัว)</option><option value="unlisted">Unlisted (แชร์เฉพาะลิงก์)</option><option value="public">Public (สาธารณะ)</option></select></div>
+        <h3 style={{ marginTop: 18 }}>SEO / GEO / AEO</h3>
+        <div className="meta-field"><label>SEO Title</label><input value={seoTitle} onChange={(event) => { setSeoTitle(event.target.value); scheduleSave(); }} placeholder="เว้นว่างเพื่อใช้ชื่อบทความ" maxLength={160} /></div>
+        <div className="meta-field"><label>SEO Description</label><textarea value={seoDescription} onChange={(event) => { setSeoDescription(event.target.value); scheduleSave(); }} placeholder="คำอธิบายสำหรับ Google & AI Search" maxLength={320} /></div>
+        <div className="meta-field"><label>OG Image URL</label><input value={ogImageUrl} onChange={(event) => { setOgImageUrl(event.target.value); scheduleSave(); }} placeholder="https://... (เว้นว่างใช้ภาพปก)" /></div>
         <div className="ai-box"><strong><Sparkles size={13} /> AI Assistant</strong><p>AI จะสร้าง Suggested Version แยกจากต้นฉบับ และต้องผ่าน Diff ก่อนยอมรับ</p>{contentId ? <Link className="secondary-button" href={`/admin/ai?contentId=${contentId}` as Route}>ให้ AI ช่วยปรับ</Link> : <button className="secondary-button" type="button" disabled>สร้างบทความก่อนใช้ AI</button>}</div>
       </aside>
     </main>

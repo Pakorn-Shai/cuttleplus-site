@@ -2,7 +2,7 @@ import type { z } from "zod";
 import type { contentBlockSchema, structuredOutputSchema } from "./blocks/schema";
 
 export type ContentVisibility = "private" | "unlisted" | "public";
-export type ContentStatus = "inbox" | "draft" | "scheduled" | "published" | "archived";
+export type ContentStatus = "inbox" | "draft" | "in_review" | "scheduled" | "published" | "archived";
 export type ContentKind = "Quick Note" | "Knowledge Note" | "Tutorial" | "Article" | "Code Snippet" | "Troubleshooting" | "Cheat Sheet" | "Reference" | "Learning Log" | "Project Note" | "Case Study" | "Checklist";
 
 export type StructuredOutput = z.infer<typeof structuredOutputSchema>;
@@ -27,6 +27,8 @@ export interface SeriesSummary {
   slug: string;
   description: string;
   coverUrl?: string;
+  categorySlug?: string;
+  categoryName?: string;
   contentCount: number;
 }
 
@@ -79,12 +81,19 @@ export interface RelatedContentSummary {
 export interface KnowledgeContent {
   id: string;
   title: string;
+  subtitle?: string;
   slug: string;
   excerpt: string;
+  coverImage?: string;
+  coverAlt?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  ogImageUrl?: string;
   type: ContentKind;
   status: ContentStatus;
   visibility: ContentVisibility;
   category: CategorySummary;
+  series?: { name: string; slug: string; position: number };
   tags: string[];
   readingTime: number;
   updatedAt: string;

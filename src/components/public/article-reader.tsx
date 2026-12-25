@@ -157,6 +157,110 @@ export function ArticleReader({ blocks }: { blocks: ContentBlock[] }) {
           if (block.type === "bookmark") return <a className="bookmark-card" href={block.url} target="_blank" rel="noopener noreferrer" key={block.id}>{block.favicon && <img src={block.favicon} alt="" width={16} height={16} loading="lazy" />}<div><strong>{block.title}</strong>{block.description && <span>{block.description}</span>}</div></a>;
           if (block.type === "attachment") return <a className="attachment-card" href={block.url} target="_blank" rel="noopener noreferrer" key={block.id}><strong>{block.fileName}</strong>{block.fileSize && <span>{block.fileSize < 1024 ? `${block.fileSize} B` : block.fileSize < 1048576 ? `${(block.fileSize / 1024).toFixed(1)} KB` : `${(block.fileSize / 1048576).toFixed(1)} MB`}</span>}{block.mimeType && <span>{block.mimeType}</span>}</a>;
           if (block.type === "table") return <div className="article-table-wrap" key={block.id} role="region" aria-label="ตาราง" tabIndex={0}><table className="article-table"><thead><tr>{block.headers.map((header, i) => <th key={i} scope="col">{header}</th>)}</tr></thead><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table></div>;
+          if (block.type === "code-output") {
+            const hasHtmlPreview = Boolean(block.previewHtml) || block.language === "html" || block.language === "html-css-js";
+            const previewDoc = block.previewHtml ?? (hasHtmlPreview ? block.code : undefined);
+            return (
+              <section className="learning-example-block code-output-block" key={block.id}>
+                <header>
+                  <div>
+                    <span className="pill">{block.language}</span>
+                    <strong>{block.title || block.filename || "ตัวอย่างโค้ดและผลลัพธ์"}</strong>
+                  </div>
+                  <span className="learning-readonly">{hasHtmlPreview ? "Live Sandboxed Preview" : "Saved Output"}</span>
+                </header>
+                <div className="code-block">
+                  <div className="code-head">
+                    <span>{block.filename ?? block.language}</span>
+                    <button className="copy-code" aria-live="polite" onClick={() => copyCode(block.id, block.code)}>
+                      {copied === block.id ? <><Check size={13} /> คัดลอกแล้ว</> : <><Copy size={13} /> คัดลอก</>}
+                    </button>
+                  </div>
+                  <pre><code>{block.code}</code></pre>
+                </div>
+                {previewDoc && (
+                  <div className="code-live-preview">
+                    <header>ผลลัพธ์การแสดงผล (Sandboxed HTML/CSS/JS)</header>
+                    <iframe
+                      title={block.title || "HTML/CSS/JS Preview"}
+                      sandbox="allow-scripts"
+                      srcDoc={previewDoc}
+                      loading="lazy"
+                    />
+                  </div>
+                )}
+                {block.output && <StructuredOutputDisplay output={block.output} label="Output ผลลัพธ์การรัน" />}
+                {block.explanation && <p className="block-explanation">{block.explanation}</p>}
+              </section>
+            );
+          }
+          if (block.type === "query-example") {
+            return (
+              <section className="learning-example-block query-example-block" key={block.id}>
+                <header>
+                  <div>
+                    <span className="pill">{block.dialect.toUpperCase()}</span>
+                    <strong>{block.title}</strong>
+                  </div>
+                  <span className="learning-readonly">Sample Data · เพื่อการศึกษา</span>
+                </header>
+                <div className="code-block">
+                  <div className="code-head">
+                    <span>{block.dialect}</span>
+                    <button className="copy-code" aria-live="polite" onClick={() => copyCode(block.id, block.query)}>
+                      {copied === block.id ? <><Check size={13} /> คัดลอกแล้ว</> : <><Copy size={13} /> คัดลอก</>}
+                    </button>
+                  </div>
+                  <pre><code>{block.query}</code></pre>
+                </div>
+                {block.sampleInput && <StructuredOutputDisplay output={block.sampleInput} label="ตารางข้อมูลตัวอย่าง (Sample Input)" />}
+                {block.expectedOutput && <StructuredOutputDisplay output={block.expectedOutput} label="ผลลัพธ์ที่ได้ (Expected Output)" />}
+                {block.explanation && <p className="block-explanation">{block.explanation}</p>}
+              </section>
+            );
+          }
+          if (block.type === "math-formula") {
+            return (
+              <figure className="math-formula-block" key={block.id}>
+                <div className="math-expression"><code>{block.expression}</code></div>
+                {block.caption && <figcaption>{block.caption}</figcaption>}
+              </figure>
+            );
+          }
+          if (block.type === "diagram") {
+            return (
+              <figure className="diagram-block" key={block.id}>
+                <div className="diagram-head">
+                  <span>{block.title || "Diagram"} · {block.format}</span>
+                  <button className="copy-code" onClick={() => copyCode(block.id, block.code)}>
+                    {copied === block.id ? <><Check size={13} /> คัดลอกแล้ว</> : <><Copy size={13} /> คัดลอกโค้ด</>}
+                  </button>
+                </div>
+                <pre className="diagram-code"><code>{block.code}</code></pre>
+                {block.caption && <figcaption>{block.caption}</figcaption>}
+              </figure>
+            );
+          }
+          if (block.type === "chart") {
+            return <StructuredChartBlock key={block.id} block={block} />;
+          }
+          if (block.type === "before-after") {
+            return (
+              <section className="before-after-block" key={block.id}>
+                {block.title && <h3>{block.title}</h3>}
+                <div className="before-after-grid">
+                  <div className="ba-panel before">
+                    <header>{block.beforeLabel}</header>
+                    <pre><code>{block.beforeText}</code></pre>
+                  </div>
+                  <div className="ba-panel after">
+                    <header>{block.afterLabel}</header>
+                    <pre><code>{block.afterText}</code></pre>
+                  </div>
+                </div>
+              </section>
+            );
+          }
           if (block.type === "executable-code" || block.type === "formula-example" || block.type === "automation-script") {
             const source = block.type === "formula-example" ? block.expression : block.code;
             const label = block.type === "formula-example" ? block.engine : block.type === "automation-script" ? block.platform : block.dialect ?? block.language;
@@ -191,6 +295,33 @@ export function ArticleReader({ blocks }: { blocks: ContentBlock[] }) {
         })}
       </div>
     </>
+  );
+}
+
+function StructuredChartBlock({ block }: { block: Extract<ContentBlock, { type: "chart" }> }) {
+  const maxVal = Math.max(...block.data.map((d) => Math.abs(d.value)), 1);
+  return (
+    <figure className="chart-block">
+      <div className="chart-head">
+        <strong>{block.title}</strong>
+        {block.unit && <span className="pill">{block.unit}</span>}
+      </div>
+      <div className="chart-bars" role="img" aria-label={block.title}>
+        {block.data.map((item, idx) => {
+          const pct = Math.max(4, Math.round((Math.abs(item.value) / maxVal) * 100));
+          return (
+            <div className="chart-row" key={`${item.label}-${idx}`}>
+              <span className="chart-label">{item.label}</span>
+              <div className="chart-track">
+                <div className="chart-fill" style={{ width: `${pct}%`, background: item.color || "var(--accent)" }} />
+              </div>
+              <span className="chart-val">{item.value.toLocaleString("th-TH")}{block.unit ? ` ${block.unit}` : ""}</span>
+            </div>
+          );
+        })}
+      </div>
+      {block.caption && <figcaption>{block.caption}</figcaption>}
+    </figure>
   );
 }
 

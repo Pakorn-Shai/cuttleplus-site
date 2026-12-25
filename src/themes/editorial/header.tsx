@@ -8,11 +8,10 @@ import type { ThemeHeaderProps } from "@/core/themes/contracts";
 import { applyColorMode, COLOR_MODE_EVENT, getPreferredColorMode, type ColorMode } from "@/lib/color-mode";
 
 const fallbackNav = [
-  { label: "คลังความรู้", url: "/knowledge", visible: true },
-  { label: "หมวดหมู่", url: "/categories", visible: true },
-  { label: "แท็ก", url: "/tags", visible: true },
-  { label: "Series", url: "/series", visible: true },
-  { label: "เกี่ยวกับฉัน", url: "/about", visible: true },
+  { label: "Knowledge Base", url: "/knowledge", visible: true },
+  { label: "Learning Hub", url: "/learning", visible: true },
+  { label: "Web Tools", url: "/tools", visible: true },
+  { label: "Portfolio", url: "/portfolio", visible: true },
 ];
 
 function todayLabel() {

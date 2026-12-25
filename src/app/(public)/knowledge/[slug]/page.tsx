@@ -19,26 +19,29 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const content = await contentRepository.findPublicBySlug((await params).slug);
   if (!content) return { title: "ไม่พบบทความ" };
   const settings = await getSiteSettings();
+  const metaTitle = content.seoTitle || `${content.title} — ${settings.siteName}`;
+  const metaDescription = content.seoDescription || content.excerpt;
+  const ogImg = content.ogImageUrl || content.coverImage || settings.ogImageUrl;
   return {
-    title: `${content.title} — ${settings.siteName}`,
-    description: content.excerpt,
+    title: metaTitle,
+    description: metaDescription,
     alternates: { canonical: `/knowledge/${content.slug}` },
     robots: content.visibility === "unlisted" ? { index: false, follow: false } : undefined,
     openGraph: {
       type: "article",
-      title: content.title,
-      description: content.excerpt,
+      title: content.seoTitle || content.title,
+      description: metaDescription,
       publishedTime: content.publishedAt,
       modifiedTime: content.updatedAt,
       siteName: settings.siteName,
-      ...(settings.ogImageUrl ? { images: [{ url: settings.ogImageUrl, width: 1200, height: 630, alt: content.title }] } : {}),
+      ...(ogImg ? { images: [{ url: ogImg, width: 1200, height: 630, alt: content.coverAlt || content.title }] } : {}),
       tags: content.tags,
     },
     twitter: {
       card: "summary_large_image",
-      title: content.title,
-      description: content.excerpt,
-      ...(settings.ogImageUrl ? { images: [settings.ogImageUrl] } : {}),
+      title: content.seoTitle || content.title,
+      description: metaDescription,
+      ...(ogImg ? { images: [ogImg] } : {}),
     },
   };
 }
@@ -61,17 +64,18 @@ export default async function ArticlePage({ params }: Props) {
   const articleUrl = `${siteUrl}/knowledge/${content.slug}`;
   const wordCount = content.blocks.reduce((acc, block) => {
     if ("text" in block && typeof block.text === "string") return acc + block.text.split(/\s+/).length;
-    if ("content" in block && typeof block.content === "string") return acc + block.content.split(/\s+/).length;
+    if ("code" in block && typeof block.code === "string") return acc + block.code.split(/\s+/).length;
     return acc;
   }, 0);
   // Check for FAQ blocks to add FAQPage structured data
   const faqBlocks = content.blocks.filter((block) => block.type === "faq" && "items" in block && Array.isArray(block.items));
   const hasFaq = faqBlocks.length > 0;
+  const imageForLd = content.ogImageUrl || content.coverImage || settings.ogImageUrl;
   const structuredData: Record<string, unknown>[] = [
-    { "@context": "https://schema.org", "@type": content.type === "Tutorial" ? "TechArticle" : "Article", headline: content.title, description: content.excerpt, url: articleUrl, datePublished: content.publishedAt, dateModified: content.updatedAt, wordCount, keywords: content.tags.length ? content.tags.join(", ") : undefined, author: { "@type": "Person", name: settings.siteName, url: siteUrl || undefined }, publisher: { "@type": "Organization", name: settings.siteName, url: siteUrl || undefined }, mainEntityOfPage: { "@type": "WebPage", "@id": articleUrl } },
+    { "@context": "https://schema.org", "@type": content.type === "Tutorial" ? "TechArticle" : "Article", headline: content.seoTitle || content.title, description: content.seoDescription || content.excerpt, image: imageForLd || undefined, url: articleUrl, datePublished: content.publishedAt, dateModified: content.updatedAt, wordCount, keywords: content.tags.length ? content.tags.join(", ") : undefined, author: { "@type": "Person", name: settings.siteName, url: siteUrl || undefined }, publisher: { "@type": "Organization", name: settings.siteName, url: siteUrl || undefined }, mainEntityOfPage: { "@type": "WebPage", "@id": articleUrl } },
     { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
       { "@type": "ListItem", position: 1, name: "หน้าแรก", item: `${siteUrl}/` },
-      { "@type": "ListItem", position: 2, name: "คลังความรู้", item: `${siteUrl}/knowledge` },
+      { "@type": "ListItem", position: 2, name: "Knowledge Base", item: `${siteUrl}/knowledge` },
       { "@type": "ListItem", position: 3, name: content.category.name, item: `${siteUrl}/categories/${content.category.slug}` },
       { "@type": "ListItem", position: 4, name: content.title },
     ] },
@@ -93,8 +97,29 @@ export default async function ArticlePage({ params }: Props) {
   return <article className="article-shell">
     <aside className="article-toc"><h2>สารบัญ</h2>{content.headings.map((heading) => <a className={`toc-level-${heading.level}`} href={`#${heading.id}`} key={heading.id}>{heading.text}</a>)}</aside>
     <div className="article-main">
-      <nav className="breadcrumbs" aria-label="เส้นทาง"><Link href="/">หน้าแรก</Link><ChevronRight size={12} /><Link href="/knowledge">คลังความรู้</Link><ChevronRight size={12} /><span>{content.category.name}</span></nav>
-      <header className="article-header"><span className="pill">{content.type}</span><h1>{content.title}</h1><p className="article-excerpt">{content.excerpt}</p><div className="tag-row">{content.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div><div className="article-meta"><span><UserRound size={13} /> {settings.siteName}</span><span><CalendarDays size={13} /> อัปเดต {content.updatedAt}</span><span><Clock size={13} /> อ่าน {content.readingTime} นาที</span></div></header>
+      <nav className="breadcrumbs" aria-label="เส้นทาง"><Link href="/">หน้าแรก</Link><ChevronRight size={12} /><Link href="/knowledge">Knowledge Base</Link><ChevronRight size={12} /><Link href={`/categories/${content.category.slug}` as Route}>{content.category.name}</Link></nav>
+      <header className="article-header">
+        <div className="article-header-badges">
+          <span className="pill">{content.type}</span>
+          {seriesNavigation && <Link className="pill" href={`/series/${seriesNavigation.slug}` as Route}>Series: {seriesNavigation.name} · บทที่ {seriesNavigation.position}/{seriesNavigation.total}</Link>}
+        </div>
+        <h1>{content.title}</h1>
+        {content.subtitle && <p className="article-subtitle">{content.subtitle}</p>}
+        <p className="article-excerpt">{content.excerpt}</p>
+        <div className="tag-row">{content.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
+        <div className="article-meta">
+          <span><UserRound size={13} /> {settings.siteName}</span>
+          {content.publishedAt && <span><CalendarDays size={13} /> เผยแพร่ {content.publishedAt}</span>}
+          <span><CalendarDays size={13} /> อัปเดต {content.updatedAt}</span>
+          <span><Clock size={13} /> อ่าน {content.readingTime} นาที</span>
+        </div>
+        {content.coverImage && (
+          <figure className="article-cover">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={content.coverImage} alt={content.coverAlt || content.title} />
+          </figure>
+        )}
+      </header>
       <ArticleReader blocks={content.blocks} />
       {content.sources && content.sources.length > 0 && <section className="article-sources"><h2>แหล่งอ้างอิง</h2><ul>{content.sources.map((source) => <li key={source.id}><span className="source-status">{source.verified ? <CheckCircle2 size={14} /> : <LinkIcon size={14} />}</span><div><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url} <ExternalLink size={12} /></a>{source.author && <span className="source-meta">{source.author}{source.publisher && ` · ${source.publisher}`}</span>}{source.note && <span className="source-note">{source.note}</span>}</div></li>)}</ul></section>}
       {content.relatedContent && content.relatedContent.length > 0 && <section className="article-related"><h2>เนื้อหาที่เกี่ยวข้อง</h2><ul>{content.relatedContent.map((related) => <li key={related.id}><span className="relation-type">{related.relationType}</span><Link href={`/knowledge/${related.slug}`}>{related.title}</Link></li>)}</ul></section>}

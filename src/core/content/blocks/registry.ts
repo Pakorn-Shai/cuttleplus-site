@@ -168,6 +168,52 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
     safeHtml: (block) => `<a class="attachment-card" href="${escapeAttribute(block.url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeText(block.fileName)}</strong>${block.fileSize ? `<span>${formatFileSize(block.fileSize)}</span>` : ""}${block.mimeType ? `<span>${escapeText(block.mimeType)}</span>` : ""}</a>`,
     markdown: (block) => `[${block.fileName}](${block.url})${block.fileSize ? ` (${formatFileSize(block.fileSize)})` : ""}`,
   }),
+  "code-output": defineBlock<Extract<ContentBlock, { type: "code-output" }>>({
+    plainText: (block) => [block.title, block.code, outputPlainText(block.output), block.explanation].filter(Boolean).join("\n"),
+    safeHtml: (block) => learningBlockHtml({
+      label: block.filename ? `${block.language} · ${block.filename}` : block.language,
+      title: block.title || "Code & Output",
+      code: block.code,
+      output: block.output,
+      metadata: block.explanation ? [block.explanation] : undefined,
+    }),
+    markdown: (block) => learningBlockMarkdown(block.title || "Code & Output", block.language, block.code, block.output, block.explanation ? [block.explanation] : []),
+  }),
+  "query-example": defineBlock<Extract<ContentBlock, { type: "query-example" }>>({
+    plainText: (block) => [block.title, block.query, outputPlainText(block.sampleInput), outputPlainText(block.expectedOutput), block.explanation].filter(Boolean).join("\n"),
+    safeHtml: (block) => learningBlockHtml({
+      label: `${block.dialect} · Sample Data`,
+      title: block.title,
+      code: block.query,
+      input: block.sampleInput,
+      output: block.expectedOutput,
+      metadata: block.explanation ? [block.explanation] : undefined,
+    }),
+    markdown: (block) => learningBlockMarkdown(`${block.title} (Sample Data)`, block.dialect, block.query, block.expectedOutput, block.explanation ? [block.explanation] : [], block.sampleInput),
+  }),
+  "math-formula": defineBlock<Extract<ContentBlock, { type: "math-formula" }>>({
+    plainText: (block) => [block.expression, block.caption].filter(Boolean).join(" — "),
+    safeHtml: (block) => `<figure class="math-formula-block"><pre class="math-expression"><code>${escapeHtml(block.expression)}</code></pre>${block.caption ? `<figcaption>${escapeText(block.caption)}</figcaption>` : ""}</figure>`,
+    markdown: (block) => `$$\n${block.expression}\n$$${block.caption ? `\n*${block.caption}*` : ""}`,
+  }),
+  diagram: defineBlock<Extract<ContentBlock, { type: "diagram" }>>({
+    plainText: (block) => [block.title, block.code, block.caption].filter(Boolean).join("\n"),
+    safeHtml: (block) => `<figure class="diagram-block">${block.title ? `<div class="diagram-title">${escapeText(block.title)}</div>` : ""}<pre class="diagram-code" data-format="${escapeAttribute(block.format)}"><code>${escapeHtml(block.code)}</code></pre>${block.caption ? `<figcaption>${escapeText(block.caption)}</figcaption>` : ""}</figure>`,
+    markdown: (block) => `${block.title ? `**${block.title}**\n\n` : ""}\`\`\`${block.format === "mermaid" ? "mermaid" : "text"}\n${block.code}\n\`\`\`${block.caption ? `\n*${block.caption}*` : ""}`,
+  }),
+  chart: defineBlock<Extract<ContentBlock, { type: "chart" }>>({
+    plainText: (block) => [block.title, ...block.data.map((d) => `${d.label}: ${d.value}${block.unit ?? ""}`), block.caption].filter(Boolean).join("\n"),
+    safeHtml: (block) => {
+      const rows = block.data.map((d) => `<tr><td>${escapeText(d.label)}</td><td>${d.value}${block.unit ? ` ${escapeText(block.unit)}` : ""}</td></tr>`).join("");
+      return `<figure class="chart-block"><figcaption><strong>${escapeText(block.title)}</strong></figcaption><table class="article-table"><thead><tr><th>รายการ</th><th>ค่า</th></tr></thead><tbody>${rows}</tbody></table>${block.caption ? `<p>${escapeText(block.caption)}</p>` : ""}</figure>`;
+    },
+    markdown: (block) => [`**${block.title}**`, "", "| รายการ | ค่า |", "| --- | --- |", ...block.data.map((d) => `| ${d.label} | ${d.value}${block.unit ? ` ${block.unit}` : ""} |`), block.caption ? `\n*${block.caption}*` : ""].join("\n"),
+  }),
+  "before-after": defineBlock<Extract<ContentBlock, { type: "before-after" }>>({
+    plainText: (block) => [block.title, `${block.beforeLabel}: ${block.beforeText}`, `${block.afterLabel}: ${block.afterText}`].filter(Boolean).join("\n"),
+    safeHtml: (block) => `<section class="before-after-block">${block.title ? `<h3>${escapeText(block.title)}</h3>` : ""}<div class="before-after-grid"><div class="ba-panel before"><strong>${escapeText(block.beforeLabel)}</strong><pre><code>${escapeHtml(block.beforeText)}</code></pre></div><div class="ba-panel after"><strong>${escapeText(block.afterLabel)}</strong><pre><code>${escapeHtml(block.afterText)}</code></pre></div></div></section>`,
+    markdown: (block) => `${block.title ? `### ${block.title}\n\n` : ""}**${block.beforeLabel}**\n\`\`\`${block.language ?? ""}\n${block.beforeText}\n\`\`\`\n\n**${block.afterLabel}**\n\`\`\`${block.language ?? ""}\n${block.afterText}\n\`\`\``,
+  }),
 };
 
 export function blockToPlainText(block: ContentBlock) {

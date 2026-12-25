@@ -45,19 +45,20 @@ export interface SiteSettings {
 }
 
 const defaultNavigationItems: NavigationItem[] = [
-  { id: "nav-knowledge", label: "คลังความรู้", url: "/knowledge", type: "page", position: 1, visible: true },
-  { id: "nav-categories", label: "หมวดหมู่", url: "/categories", type: "page", position: 2, visible: true },
-  { id: "nav-tags", label: "แท็ก", url: "/tags", type: "page", position: 3, visible: true },
-  { id: "nav-series", label: "Series", url: "/series", type: "page", position: 4, visible: true },
-  { id: "nav-about", label: "เกี่ยวกับฉัน", url: "/about", type: "page", position: 5, visible: true },
+  { id: "nav-knowledge", label: "Knowledge Base", url: "/knowledge", type: "page", position: 1, visible: true },
+  { id: "nav-learning", label: "Learning Hub", url: "/learning", type: "page", position: 2, visible: true },
+  { id: "nav-tools", label: "Web Tools", url: "/tools", type: "page", position: 3, visible: true },
+  { id: "nav-portfolio", label: "Portfolio", url: "/portfolio", type: "page", position: 4, visible: true },
 ];
 
+const legacyDefaultNavUrls = ["/knowledge", "/categories", "/tags", "/series", "/about"];
+
 export const defaultSiteSettings: SiteSettings = {
-  siteName: "Knowledge Hub",
-  siteDescription: "คลังความรู้ส่วนตัวที่เขียนง่าย อ่านสบาย และค้นพบสิ่งที่เคยเรียนรู้ได้เสมอ",
-  footerText: "สร้างไว้เพื่อทบทวนสิ่งที่เรียนรู้",
-  defaultMetaTitle: "Knowledge Hub",
-  defaultMetaDescription: "คลังความรู้ส่วนตัว",
+  siteName: "Knowledge & Creation Hub",
+  siteDescription: "คลังความรู้ บทเรียนวิดีโอ เครื่องมือเว็บ และพอร์ตโฟลิโอ — From Sketch to Reality",
+  footerText: "Every idea begins with a blank page.",
+  defaultMetaTitle: "Knowledge & Creation Hub",
+  defaultMetaDescription: "คลังความรู้ บทเรียนออนไลน์ เครื่องมือเว็บ และพอร์ตโฟลิโอ",
   ogImageUrl: "",
   socialLinks: "[]",
   logoUrl: "",
@@ -81,10 +82,26 @@ const settingKeys = Object.keys(defaultSiteSettings) as (keyof SiteSettings)[];
 export async function getSiteSettings(): Promise<SiteSettings> {
   const rows = await prisma.siteSetting.findMany({ where: { key: { in: settingKeys } } });
   const values = new Map(rows.map((row) => [row.key, row.valueJson]));
-  return Object.fromEntries(settingKeys.map((key) => {
+  const resolved = Object.fromEntries(settingKeys.map((key) => {
     const value = values.get(key);
     return [key, typeof value === "string" && value.trim() ? value : defaultSiteSettings[key]];
   })) as unknown as SiteSettings;
+
+  // Automatically upgrade untouched Phase I default navigation to the 4-section Phase II navigation
+  try {
+    const parsedNav = JSON.parse(resolved.navigationItems) as NavigationItem[];
+    if (
+      Array.isArray(parsedNav)
+      && parsedNav.length === legacyDefaultNavUrls.length
+      && parsedNav.every((item, idx) => item.url === legacyDefaultNavUrls[idx])
+    ) {
+      resolved.navigationItems = JSON.stringify(defaultNavigationItems);
+    }
+  } catch {
+    resolved.navigationItems = JSON.stringify(defaultNavigationItems);
+  }
+
+  return resolved;
 }
 
 export async function saveSiteSettings(settings: SiteSettings) {

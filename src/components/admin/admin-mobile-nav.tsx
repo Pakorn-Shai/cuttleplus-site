@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Boxes, FileText, FolderTree, Image, Inbox, LayoutDashboard, ListOrdered, Menu, Palette, Settings, Sparkles, Tags, X } from "lucide-react";
+import { BookOpen, Bot, Boxes, Briefcase, FileText, FolderTree, GraduationCap, Image, Inbox, LayoutDashboard, ListOrdered, Menu, Palette, Settings, Sparkles, Tags, X } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -8,11 +8,14 @@ import { useState } from "react";
 
 const links = [
   ["ภาพรวม", "/admin", LayoutDashboard],
+  ["คิวตรวจ & Agent", "/admin/agent", Bot],
   ["กล่องรับเข้า", "/admin/inbox", Inbox],
   ["เนื้อหาทั้งหมด", "/admin/content", FileText],
+  ["Learning Hub", "/admin/learning", GraduationCap],
+  ["Portfolio & เรซูเม่", "/admin/portfolio", Briefcase],
   ["หมวดหมู่", "/admin/categories", FolderTree],
-  ["แท็ก", "/admin/tags", Tags],
   ["Series", "/admin/series", ListOrdered],
+  ["แท็ก", "/admin/tags", Tags],
   ["ชุดความรู้", "/admin/collections", Boxes],
   ["คลังสื่อ", "/admin/media", Image],
   ["AI Workspace", "/admin/ai", Sparkles],
