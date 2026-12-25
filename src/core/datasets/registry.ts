@@ -31,7 +31,7 @@ export const sampleDatasets = [
     name: "Sales",
     description: "คำสั่งซื้อจำลองสำหรับฝึก aggregation, filtering และ window functions",
     license: "CC0-1.0",
-    source: "Synthetic deterministic dataset maintained by Knowledge Hub",
+    source: "Synthetic deterministic dataset maintained by Ideorin Hub",
     checksum: "sha256:f3b499c0195a84dc1c4a8dd671af8a3fb24583d6b9e948b211e223dadb16305e",
     schema: [{
       name: "sales_orders",
@@ -63,7 +63,7 @@ INSERT INTO sales_orders VALUES
     name: "Inventory",
     description: "สินค้าและความเคลื่อนไหวสต็อกจำลองสำหรับฝึก join และ conditional aggregation",
     license: "CC0-1.0",
-    source: "Synthetic deterministic dataset maintained by Knowledge Hub",
+    source: "Synthetic deterministic dataset maintained by Ideorin Hub",
     checksum: "sha256:dfed20e67e10d019384d48f38814a2f837a80c22883a92274143c7bb7f3a4025",
     schema: [
       {
@@ -101,7 +101,7 @@ INSERT INTO stock_movements VALUES
     name: "Employees & Supply Chain",
     description: "พนักงาน ผู้จัดส่ง และ shipment จำลองสำหรับฝึกหลายตาราง",
     license: "CC0-1.0",
-    source: "Synthetic deterministic dataset maintained by Knowledge Hub",
+    source: "Synthetic deterministic dataset maintained by Ideorin Hub",
     checksum: "sha256:dbf6fe8fbeecf73c0fd8a43a8ac61e9162c0e6e4fa09375aeef8139c81cb8773",
     schema: [
       {

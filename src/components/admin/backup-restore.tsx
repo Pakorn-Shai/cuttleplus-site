@@ -33,7 +33,7 @@ export function BackupRestore() {
   const [state, setState] = useState<RestoreState>("idle");
   const [plan, setPlan] = useState<RestorePlan | null>(null);
   const [issues, setIssues] = useState<IntegrityIssue[]>([]);
-  const [message, setMessage] = useState("เลือกไฟล์ .json ที่ดาวน์โหลดจาก Knowledge Hub แล้วกดตรวจไฟล์");
+  const [message, setMessage] = useState("เลือกไฟล์ .json ที่ดาวน์โหลดจาก Ideorin Hub แล้วกดตรวจไฟล์");
   const [confirmed, setConfirmed] = useState(false);
   const [preRestoreBackupJson, setPreRestoreBackupJson] = useState<string | null>(null);
   const [restoredAt, setRestoredAt] = useState<string | null>(null);
@@ -123,7 +123,7 @@ export function BackupRestore() {
 
   return <div className="backup-restore">
     <div className="backup-restore-picker">
-      <label>Restore จากไฟล์ Backup<input type="file" accept="application/json,.json" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setState("idle"); reset(); setMessage(event.target.files?.[0]?.name ?? "เลือกไฟล์ .json ที่ดาวน์โหลดจาก Knowledge Hub แล้วกดตรวจไฟล์"); }} /></label>
+      <label>Restore จากไฟล์ Backup<input type="file" accept="application/json,.json" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setState("idle"); reset(); setMessage(event.target.files?.[0]?.name ?? "เลือกไฟล์ .json ที่ดาวน์โหลดจาก Ideorin Hub แล้วกดตรวจไฟล์"); }} /></label>
       <button className="secondary-button" type="button" disabled={!file || busy} onClick={() => void loadAndPlan()}>
         <FileUp size={14} /> {state === "loading-plan" ? "กำลังตรวจ..." : "ตรวจไฟล์และดูแผน"}
       </button>

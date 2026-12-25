@@ -6,7 +6,7 @@ import type { KnowledgeContent } from "@/core/content/types";
 export function KnowledgeCard({ content }: { content: KnowledgeContent }) {
   const displayDate = content.publishedAt ?? content.updatedAt;
   return (
-    <Link className={`knowledge-card${content.coverImage ? " has-cover" : ""}`} href={`/knowledge/${content.slug}`}>
+    <Link className={`knowledge-card reveal-on-scroll${content.coverImage ? " has-cover" : ""}`} href={`/knowledge/${content.slug}`}>
       {content.coverImage && (
         <div className="card-cover">
           {/* eslint-disable-next-line @next/next/no-img-element */}

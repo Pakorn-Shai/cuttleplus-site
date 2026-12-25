@@ -1,6 +1,10 @@
 import type { ComponentType, ReactNode } from "react";
 
-export type ThemeFeature = "home" | "library" | "article" | "series" | "dark-mode";
+export type ThemeFeature = "home" | "library" | "article" | "series" | "custom-css";
+
+export type ThemeBaseLayout = "default" | "editorial" | "minimal";
+
+export type ThemeMotionPreset = "rich" | "subtle" | "minimal";
 
 export interface ThemeManifest {
   id: string;
@@ -14,15 +18,70 @@ export interface ThemeManifest {
 }
 
 export interface ThemeTokens {
+  surface: string;
+  surface2: string;
+  surfaceSoft: string;
+  ink: string;
+  muted: string;
+  line: string;
   accent: string;
   accentSoft: string;
   displayFont: string;
   bodyFont: string;
   contentWidth: string;
   radius: string;
+  motionPreset?: ThemeMotionPreset;
 }
 
-export interface ThemeShellProps { children: ReactNode }
+export interface CustomThemeConfig {
+  id: string;
+  name: string;
+  description: string;
+  baseLayout: ThemeBaseLayout;
+  tokens: ThemeTokens;
+  customCssUrl: string;
+  customCss: string;
+  isBuiltIn?: boolean;
+  updatedAt?: string;
+}
+
+export const THEME_FONT_OPTIONS = [
+  {
+    id: "editorial-thai",
+    label: "Editorial Serif + Noto Thai (แนะนำ)",
+    display: "var(--font-serif), var(--font-thai), Georgia, serif",
+    body: "var(--font-thai), var(--font-jakarta), system-ui, sans-serif",
+  },
+  {
+    id: "modern-studio",
+    label: "Plus Jakarta + Noto Thai (ทันสมัย)",
+    display: "var(--font-jakarta), var(--font-thai), system-ui, sans-serif",
+    body: "var(--font-thai), var(--font-jakarta), system-ui, sans-serif",
+  },
+  {
+    id: "classic-serif",
+    label: "Classic Serif + Noto Thai (สิ่งพิมพ์)",
+    display: "var(--font-serif), Georgia, 'Times New Roman', var(--font-thai), serif",
+    body: "var(--font-thai), Georgia, serif",
+  },
+  {
+    id: "clean-thai",
+    label: "Noto Sans Thai (เรียบคม)",
+    display: "var(--font-thai), ui-sans-serif, system-ui, sans-serif",
+    body: "var(--font-thai), ui-sans-serif, system-ui, sans-serif",
+  },
+  {
+    id: "mono-tech",
+    label: "JetBrains Mono + Noto Thai (สายเทค)",
+    display: "var(--font-mono), var(--font-thai), monospace",
+    body: "var(--font-thai), var(--font-jakarta), system-ui, sans-serif",
+  },
+] as const;
+
+export interface ThemeShellProps {
+  children: ReactNode;
+  themeConfig?: CustomThemeConfig;
+}
 
 export interface ThemeNavItem {
   label: string;

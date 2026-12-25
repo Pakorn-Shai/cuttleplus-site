@@ -29,10 +29,10 @@ const manageLinks = [
 export function AdminShell({ children }: { children: React.ReactNode }) {
   return <div className="admin-root">
     <aside className="admin-sidebar">
-      <div className="admin-brand"><Link className="brand" href="/admin"><span className="brand-mark"><BookOpen size={18} /></span><span>Knowledge Hub</span></Link><small>Admin workspace</small></div>
+      <div className="admin-brand"><Link className="brand" href="/admin"><span className="brand-mark"><BookOpen size={18} /></span><span>Ideorin Hub</span></Link><small>Admin studio</small></div>
       <nav className="admin-nav" aria-label="เมนูผู้ดูแล">
         {mainLinks.map(([label, href, Icon]) => <Link href={href as Route} key={href}><Icon size={17} /><span>{label}</span></Link>)}
-        <p className="admin-nav-label">ส่วนหน้าบ้าน (Phase II)</p>
+        <p className="admin-nav-label">ส่วนหน้าบ้าน</p>
         {hubLinks.map(([label, href, Icon]) => <Link href={href as Route} key={href}><Icon size={17} /><span>{label}</span></Link>)}
         <p className="admin-nav-label">จัดการคลังความรู้</p>
         {manageLinks.map(([label, href, Icon]) => <Link href={href as Route} key={href}><Icon size={17} /><span>{label}</span></Link>)}
@@ -41,8 +41,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <Link href={"/admin/audit" as Route}><Shield size={17} /><span>Audit Log</span></Link>
         <Link href="/"><Archive size={17} /><span>เปิดหน้าบ้าน</span></Link>
       </nav>
-      <div className="admin-user"><div className="avatar">KH</div><div><strong>Knowledge Owner</strong><span>Owner</span></div><form action={logoutAction}><button className="icon-button" aria-label="ออกจากระบบ"><LogOut size={14} /></button></form></div>
+      <div className="admin-user"><div className="avatar">IH</div><div><strong>Ideorin Owner</strong><span>Owner</span></div><form action={logoutAction}><button className="icon-button" aria-label="ออกจากระบบ"><LogOut size={14} /></button></form></div>
     </aside>
-    <section className="admin-main"><header className="admin-topbar"><div className="admin-top-title"><AdminMobileNav /><h1>พื้นที่จัดการความรู้</h1></div><div className="admin-top-actions"><Link className="icon-button" href="/admin/content" aria-label="ค้นหาเนื้อหา"><Search size={16} /></Link><Link className="primary-button" href="/admin/content/new">+ สร้างบทความ</Link></div></header>{children}</section>
+    <section className="admin-main"><header className="admin-topbar"><div className="admin-top-title"><AdminMobileNav /><h1>Ideorin Hub Studio</h1></div><div className="admin-top-actions"><Link className="icon-button" href="/admin/content" aria-label="ค้นหาเนื้อหา"><Search size={16} /></Link><Link className="primary-button" href="/admin/content/new">+ สร้างบทความ</Link></div></header>{children}</section>
   </div>;
 }

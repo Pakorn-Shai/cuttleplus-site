@@ -1,17 +1,35 @@
-import type { CSSProperties } from "react";
-import type { PublicTheme, ThemeShellProps } from "@/core/themes/contracts";
+import type { PublicTheme, ThemeShellProps, ThemeTokens } from "@/core/themes/contracts";
+import { tokensToCssVars } from "@/themes/default/theme";
 
-function MinimalShell({ children }: ThemeShellProps) {
-  const style = {
-    "--accent": "#0b766e",
-    "--accent-soft": "#dff7f2",
-    "--accent-soft-dark": "#173d3a",
-    "--display-font": "Georgia, serif",
-    "--body-font": "Georgia, serif",
-    "--content-width": "700px",
-    "--radius": "4px",
-  } as CSSProperties;
-  return <div className="public-theme theme-minimal" style={style}>{children}</div>;
+export const MINIMAL_THEME_TOKENS: ThemeTokens = {
+  surface: "#F4F8F6",
+  surface2: "#E4EFEA",
+  surfaceSoft: "#FFFFFF",
+  ink: "#1E2A26",
+  muted: "#5A6E67",
+  line: "#D3E2DC",
+  accent: "#0B766E",
+  accentSoft: "#DFF4EF",
+  displayFont: "var(--font-jakarta), var(--font-thai), system-ui, sans-serif",
+  bodyFont: "var(--font-thai), var(--font-jakarta), system-ui, sans-serif",
+  contentWidth: "740px",
+  radius: "12px",
+  motionPreset: "subtle",
+};
+
+function MinimalShell({ children, themeConfig }: ThemeShellProps) {
+  const tokens = themeConfig?.tokens ?? MINIMAL_THEME_TOKENS;
+  const motion = tokens.motionPreset ?? "subtle";
+  return (
+    <div
+      className="public-theme theme-minimal"
+      data-theme-id={themeConfig?.id ?? "minimal"}
+      data-motion={motion}
+      style={tokensToCssVars(tokens)}
+    >
+      {children}
+    </div>
+  );
 }
 
 function MinimalAdminPreview() {
@@ -26,14 +44,14 @@ function MinimalAdminPreview() {
 export const minimalTheme: PublicTheme = {
   manifest: {
     id: "minimal",
-    name: "Notebook",
-    version: "0.1.0",
-    author: "Knowledge Hub",
-    description: "A quiet, typography-led alternative theme.",
-    engineVersion: ">=1.0 <2.0",
-    supportedFeatures: ["home", "library", "article", "dark-mode"],
-    settingsSchemaVersion: 1,
+    name: "Mint Atelier",
+    version: "2.0.0",
+    author: "Ideorin Hub",
+    description: "โทนเขียวมิ้นต์สงบ สะอาดตา เหมาะกับการอ่านบทความเทคนิคและบทเรียนยาว ๆ",
+    engineVersion: ">=2.0 <3.0",
+    supportedFeatures: ["home", "library", "article", "series", "custom-css"],
+    settingsSchemaVersion: 2,
   },
-  tokens: { accent: "#0b766e", accentSoft: "#dff7f2", displayFont: "Georgia, serif", bodyFont: "Georgia, serif", contentWidth: "700px", radius: "4px" },
+  tokens: MINIMAL_THEME_TOKENS,
   components: { Shell: MinimalShell, AdminPreview: MinimalAdminPreview },
 };

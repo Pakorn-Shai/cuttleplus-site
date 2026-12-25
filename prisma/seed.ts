@@ -78,5 +78,5 @@ async function seed() {
 }
 
 seed()
-  .then(() => console.log("Seeded Knowledge Hub database."))
+  .then(() => console.log("Seeded Ideorin Hub database."))
   .finally(() => prisma.$disconnect());

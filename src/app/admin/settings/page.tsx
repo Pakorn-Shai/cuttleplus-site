@@ -20,7 +20,7 @@ export default async function SiteSettingsPage({ searchParams }: { searchParams:
       </div></section>
 
       <section className="admin-panel settings-panel"><div className="panel-head"><h3><Palette size={15} /> SEO & Branding</h3></div><div className="settings-form panel-body">
-        <label>Meta Title (default)<input name="defaultMetaTitle" defaultValue={settings.defaultMetaTitle} maxLength={120} placeholder="Knowledge Hub" /></label>
+        <label>Meta Title (default)<input name="defaultMetaTitle" defaultValue={settings.defaultMetaTitle} maxLength={120} placeholder="Ideorin Hub" /></label>
         <label>Meta Description (default)<textarea name="defaultMetaDescription" defaultValue={settings.defaultMetaDescription} maxLength={300} placeholder="คลังความรู้ส่วนตัว" /></label>
         <label>OG Image URL<input name="ogImageUrl" defaultValue={settings.ogImageUrl} maxLength={500} placeholder="https://..." /></label>
         <label>Logo URL<input name="logoUrl" defaultValue={settings.logoUrl} maxLength={500} placeholder="https://..." /></label>

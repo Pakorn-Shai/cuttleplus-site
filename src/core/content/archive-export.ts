@@ -48,7 +48,7 @@ export async function exportFullArchive(): Promise<ContentArchive> {
   });
 
   const siteSetting = await prisma.siteSetting.findUnique({ where: { key: "siteName" } });
-  const siteName = (siteSetting?.valueJson as string) || "Knowledge Hub";
+  const siteName = (siteSetting?.valueJson as string) || "Ideorin Hub";
 
   const entries: ArchiveEntry[] = contents.map((content) => {
     const stored = parseStoredDocument(content.contentJson);
@@ -126,7 +126,7 @@ export async function exportSingleHtml(contentId: string): Promise<string> {
   <div class="meta">${category}${category && tags ? " · " : ""}${tags} · ${content.updatedAt.toISOString().slice(0, 10)} · ${content.readingTime} นาที</div>
   ${content.excerpt ? `<p class="excerpt">${content.excerpt}</p>` : ""}
   ${content.contentHtml || ""}
-  <footer>ส่งออกจาก Knowledge Hub · ${new Date().toISOString().slice(0, 10)}</footer>
+  <footer>ส่งออกจาก Ideorin Hub · ${new Date().toISOString().slice(0, 10)}</footer>
 </body>
 </html>`;
 }
