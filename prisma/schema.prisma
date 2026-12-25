@@ -101,6 +101,12 @@ model Content {
   editorSchemaVersion Int               @default(1)
   featured            Boolean           @default(false)
   readingTime         Int               @default(1)
+  seoTitle            String?
+  seoDescription      String?
+  ogImageUrl          String?
+  agentKeyId          String?
+  agentKey            AgentApiKey?      @relation(fields: [agentKeyId], references: [id], onDelete: SetNull)
+  agentRequestId      String?           @unique
   publishedAt         DateTime?
   scheduledAt         DateTime?
   createdAt           DateTime          @default(now())
@@ -122,6 +128,7 @@ model Content {
 
   @@index([status, visibility])
   @@index([updatedAt])
+  @@index([publishedAt])
   @@index([categoryId])
 }
 
@@ -158,6 +165,7 @@ model Category {
   parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
   children    Category[] @relation("CategoryTree")
   contents    Content[]
+  series      Series[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 }
@@ -197,9 +205,13 @@ model Series {
   description String?
   coverUrl    String?
   visibility  Visibility   @default(PRIVATE)
+  categoryId  String?
+  category    Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   items       SeriesItem[]
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
+
+  @@index([categoryId])
 }
 
 model SeriesItem {
@@ -387,4 +399,102 @@ model ContentEmbedding {
   model     String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model AgentApiKey {
+  id         String    @id @default(cuid())
+  name       String
+  keyPrefix  String
+  keyHash    String    @unique
+  scopes     String[]
+  active     Boolean   @default(true)
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  contents   Content[]
+}
+
+enum LearningTrack {
+  PRIMARY
+  LOWER_SECONDARY
+  UPPER_SECONDARY
+  WORK_SKILLS
+}
+
+model LearningSubject {
+  id          String           @id @default(cuid())
+  name        String
+  slug        String           @unique
+  description String?
+  track       LearningTrack    @default(LOWER_SECONDARY)
+  gradeLevel  String?
+  icon        String?
+  color       String?
+  coverUrl    String?
+  sortOrder   Int              @default(0)
+  visibility  Visibility       @default(PUBLIC)
+  lessons     LearningLesson[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([track, sortOrder])
+}
+
+model LearningLesson {
+  id                  String          @id @default(cuid())
+  subjectId           String
+  subject             LearningSubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  title               String
+  slug                String
+  chapter             String?
+  gradeLevel          String?
+  position            Int             @default(1)
+  summary             String?
+  youtubeUrl          String?
+  contentJson         Json
+  contentHtml         String          @default("")
+  plainText           String          @default("")
+  relatedContentSlugs String[]
+  status              ContentStatus   @default(DRAFT)
+  visibility          Visibility      @default(PUBLIC)
+  publishedAt         DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@unique([subjectId, slug])
+  @@index([subjectId, position])
+  @@index([status, visibility])
+}
+
+enum ProjectStatus {
+  COMPLETED
+  IN_PROGRESS
+  PROTOTYPE
+  ARCHIVED
+}
+
+model PortfolioProject {
+  id           String        @id @default(cuid())
+  title        String
+  slug         String        @unique
+  category     String
+  summary      String
+  problem      String?
+  role         String?
+  features     String[]
+  technologies String[]
+  coverUrl     String?
+  demoUrl      String?
+  repoUrl      String?
+  videoUrl     String?
+  status       ProjectStatus @default(COMPLETED)
+  featured     Boolean       @default(false)
+  sortOrder    Int           @default(0)
+  visibility   Visibility    @default(PUBLIC)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([status, visibility])
+  @@index([sortOrder])
 }

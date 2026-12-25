@@ -35,11 +35,10 @@ export function SiteHeader({ siteName = "Knowledge Hub", navigationItems }: { si
           {navigationItems && navigationItems.length > 0
             ? navigationItems.filter((item) => item.visible).map((item) => <Link href={item.url as Route} onClick={() => setMenuOpen(false)} key={item.url}>{item.label}</Link>)
             : <>
-              <Link href="/knowledge" onClick={() => setMenuOpen(false)}>คลังความรู้</Link>
-              <Link href="/categories" onClick={() => setMenuOpen(false)}>หมวดหมู่</Link>
-              <Link href={"/tags" as Route} onClick={() => setMenuOpen(false)}>แท็ก</Link>
-              <Link href={"/series" as Route} onClick={() => setMenuOpen(false)}>Series</Link>
-              <Link href="/about" onClick={() => setMenuOpen(false)}>เกี่ยวกับฉัน</Link>
+              <Link href="/knowledge" onClick={() => setMenuOpen(false)}>Knowledge Base</Link>
+              <Link href={"/learning" as Route} onClick={() => setMenuOpen(false)}>Learning Hub</Link>
+              <Link href={"/tools" as Route} onClick={() => setMenuOpen(false)}>Web Tools</Link>
+              <Link href={"/portfolio" as Route} onClick={() => setMenuOpen(false)}>Portfolio</Link>
             </>
           }
         </div>

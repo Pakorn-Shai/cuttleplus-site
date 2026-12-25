@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createMediaObjectKey, getStorageAdapter } from "@/core/media/storage";
-import { detectImageType } from "@/core/media/validation";
+import { detectMediaType, sanitizeSvgBytes } from "@/core/media/validation";
 import { getOwnerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasTrustedOrigin } from "@/lib/request-security";
@@ -31,9 +31,10 @@ export async function POST(request: Request) {
   const metadata = metadataSchema.safeParse({ altText: formData.get("altText"), visibility: formData.get("visibility") });
   if (!(file instanceof File) || !metadata.success) return NextResponse.json({ error: "File and alt text are required" }, { status: 400 });
   if (file.size < 1 || file.size > maxUploadBytes()) return NextResponse.json({ error: "File is empty or too large" }, { status: 413 });
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const mimeType = detectImageType(bytes);
-  if (!mimeType) return NextResponse.json({ error: "Only JPEG, PNG, WebP, and GIF images are allowed" }, { status: 415 });
+  const rawBytes = new Uint8Array(await file.arrayBuffer());
+  const mimeType = detectMediaType(rawBytes);
+  if (!mimeType) return NextResponse.json({ error: "Only JPEG, PNG, WebP, GIF, SVG, and PDF files are allowed" }, { status: 415 });
+  const bytes = mimeType === "image/svg+xml" ? sanitizeSvgBytes(rawBytes) : rawBytes;
   const objectKey = createMediaObjectKey(mimeType);
   const storage = getStorageAdapter();
   const stored = await storage.put(objectKey, bytes, mimeType);
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
     const media = await prisma.media.create({ data: {
       storageProvider: stored.provider, bucket: stored.bucket, objectKey: stored.objectKey, publicUrl: stored.publicUrl,
       mimeType, fileName: file.name.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 180) || objectKey.split("/").pop()!,
-      fileSize: file.size, altText: metadata.data.altText, visibility: metadata.data.visibility,
+      fileSize: bytes.byteLength, altText: metadata.data.altText, visibility: metadata.data.visibility,
     } });
     await prisma.auditLog.create({ data: { userId: owner.id, action: "MEDIA_UPLOADED", entityType: "Media", entityId: media.id } });
     return NextResponse.json({ media }, { status: 201 });

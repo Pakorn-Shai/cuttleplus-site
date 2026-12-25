@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import type { AllowedImageType } from "./validation";
+import type { AllowedMediaType } from "./validation";
 
 export interface StoredObject {
   provider: "local" | "s3";
@@ -14,7 +14,7 @@ export interface StoredObject {
 }
 
 interface StorageAdapter {
-  put(objectKey: string, body: Uint8Array, contentType: AllowedImageType): Promise<StoredObject>;
+  put(objectKey: string, body: Uint8Array, contentType: AllowedMediaType): Promise<StoredObject>;
   delete(objectKey: string): Promise<void>;
 }
 
@@ -50,7 +50,7 @@ class S3StorageAdapter implements StorageAdapter {
     });
   }
 
-  async put(objectKey: string, body: Uint8Array, contentType: AllowedImageType): Promise<StoredObject> {
+  async put(objectKey: string, body: Uint8Array, contentType: AllowedMediaType): Promise<StoredObject> {
     await this.client.send(new PutObjectCommand({ Bucket: this.config.bucket, Key: objectKey, Body: body, ContentType: contentType, CacheControl: "public, max-age=31536000, immutable" }));
     return { provider: "s3", bucket: this.config.bucket, objectKey, publicUrl: `${this.config.publicBaseUrl.replace(/\/$/, "")}/${objectKey}` };
   }
@@ -73,7 +73,14 @@ export function getStorageAdapter(provider?: string): StorageAdapter {
   return new LocalStorageAdapter();
 }
 
-export function createMediaObjectKey(mimeType: AllowedImageType, now = new Date()) {
-  const extension: Record<AllowedImageType, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+export function createMediaObjectKey(mimeType: AllowedMediaType, now = new Date()) {
+  const extension: Record<AllowedMediaType, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/svg+xml": "svg",
+    "application/pdf": "pdf",
+  };
   return `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}.${extension[mimeType]}`;
 }

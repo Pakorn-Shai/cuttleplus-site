@@ -2,19 +2,11 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { Grid2X2, List } from "lucide-react";
+import { ChevronLeft, ChevronRight, Grid2X2, List } from "lucide-react";
 import type { ChangeEvent } from "react";
 import { useState } from "react";
 import { LibraryView, type DensityMode, type ViewMode } from "./library-view";
-import type { KnowledgeContent } from "@/core/content/types";
-
-const typeLabels: Record<string, string> = {
-  "Quick Note": "Quick Note", "Knowledge Note": "Knowledge Note", "Tutorial": "Tutorial",
-  "Article": "Article", "Code Snippet": "Code Snippet", "Troubleshooting": "Troubleshooting",
-  "Cheat Sheet": "Cheat Sheet", "Reference": "Reference", "Learning Log": "Learning Log",
-  "Project Note": "Project Note", "Case Study": "Case Study", "Checklist": "Checklist",
-};
-const typeLabelEntries = Object.entries(typeLabels);
+import type { KnowledgeContent, SeriesSummary } from "@/core/content/types";
 
 function readStored<T extends string>(key: string, valid: readonly T[], fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -28,18 +20,40 @@ function readStored<T extends string>(key: string, valid: readonly T[], fallback
 
 interface KnowledgePageContentProps {
   initialResults: KnowledgeContent[];
+  totalCount: number;
+  currentPage: number;
+  totalPages: number;
+  prevPageUrl?: string;
+  nextPageUrl?: string;
   q: string;
   typeFilter: string;
   categoryFilter: string;
+  seriesFilter: string;
   tagFilter: string;
   sortParam: string;
   categories: { slug: string; name: string }[];
+  seriesList: SeriesSummary[];
   tags: { slug: string; name: string; contentCount: number }[];
   activeFilters: string[];
   clearUrl: string;
 }
 
-export function KnowledgePageContent({ initialResults, q, typeFilter, categoryFilter, tagFilter, sortParam, categories, tags, activeFilters, clearUrl }: KnowledgePageContentProps) {
+export function KnowledgePageContent({
+  initialResults,
+  totalCount,
+  currentPage,
+  totalPages,
+  prevPageUrl,
+  nextPageUrl,
+  q,
+  categoryFilter,
+  seriesFilter,
+  sortParam,
+  categories,
+  seriesList,
+  activeFilters,
+  clearUrl,
+}: KnowledgePageContentProps) {
   const [view, setView] = useState<ViewMode>(() => readStored("kh-library-view", ["card", "list"] as const, "card"));
   const [density, setDensity] = useState<DensityMode>(() => readStored("kh-library-density", ["compact", "standard", "comfortable"] as const, "standard"));
 
@@ -57,58 +71,92 @@ export function KnowledgePageContent({ initialResults, q, typeFilter, categoryFi
     window.localStorage.setItem("kh-library-density", next);
   }
 
-  return <div className="container">
-    <header className="page-hero">
-      <p className="eyebrow">Knowledge Library</p>
-      <h1>คลังความรู้</h1>
-      <p>รวบรวมบทความ เทคนิค และบันทึกจากสิ่งที่ได้เรียนรู้ ใช้ตัวกรองหรือค้นหาสิ่งที่ต้องการได้ทันที</p>
-      <form className="search-page-form">
-        <input name="q" defaultValue={q} autoFocus placeholder="เช่น SQL, Pandas, AI..." />
-        {typeFilter && <input type="hidden" name="type" value={typeFilter} />}
-        {categoryFilter && <input type="hidden" name="category" value={categoryFilter} />}
-        {tagFilter && <input type="hidden" name="tag" value={tagFilter} />}
-        <input type="hidden" name="sort" value={sortParam} />
-        <button className="primary-button">ค้นหา</button>
-      </form>
-    </header>
+  const sortLabel =
+    sortParam === "updated" ? "อัปเดตล่าสุด" : sortParam === "relevance" && q ? "ความเกี่ยวข้อง" : "เผยแพร่ล่าสุด (ใหม่ → เก่า)";
 
-    <div className="search-filters">
-      <form method="get" style={{ display: "contents" }}>
-        <input type="hidden" name="q" value={q} />
-        <select name="type" defaultValue={typeFilter} onChange={handleChange}>
-          <option value="">ทุกประเภท</option>
-          {typeLabelEntries.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-        </select>
-        <select name="category" defaultValue={categoryFilter} onChange={handleChange}>
-          <option value="">ทุกหมวดหมู่</option>
-          {categories.map((cat) => <option value={cat.slug} key={cat.slug}>{cat.name}</option>)}
-        </select>
-        <select name="tag" defaultValue={tagFilter} onChange={handleChange}>
-          <option value="">ทุกแท็ก</option>
-          {tags.map((tag) => <option value={tag.name} key={tag.slug}>{tag.name} ({tag.contentCount})</option>)}
-        </select>
-        <select name="sort" defaultValue={sortParam} onChange={handleChange}>
-          <option value="relevance">เรียงตามความเกี่ยวข้อง</option>
-          <option value="updated">เรียงตามอัปเดตล่าสุด</option>
-        </select>
-        {(typeFilter || categoryFilter || tagFilter || sortParam !== "relevance") && <Link href={clearUrl as Route} className="text-link">ล้าง</Link>}
-      </form>
-      <div className="view-toggle" aria-label="รูปแบบการแสดงผล">
-        <button className={view === "card" ? "active" : ""} onClick={() => updateView("card")} aria-label="มุมมองการ์ด"><Grid2X2 size={16} /></button>
-        <button className={view === "list" ? "active" : ""} onClick={() => updateView("list")} aria-label="มุมมองรายการ"><List size={17} /></button>
+  return (
+    <div className="container">
+      <header className="page-hero">
+        <p className="eyebrow">Knowledge Base</p>
+        <h1>คลังความรู้และบทความเทคนิค</h1>
+        <p>รวมบันทึกจาก Notion ตัวอย่างโค้ด Python / HTML-JS-CSS / SQL พร้อมผลลัพธ์จริง เลือกกรองตามหมวดหมู่และ Series ได้ทันที</p>
+        <form className="search-page-form" method="get">
+          <input name="q" defaultValue={q} placeholder="ค้นหาชื่อบทความ โค้ด SQL, Python, HTML..." aria-label="ค้นหาบทความ" />
+          {categoryFilter && <input type="hidden" name="category" value={categoryFilter} />}
+          {seriesFilter && <input type="hidden" name="series" value={seriesFilter} />}
+          <input type="hidden" name="sort" value={sortParam} />
+          <button className="primary-button" type="submit">ค้นหา</button>
+        </form>
+      </header>
+
+      <div className="search-filters">
+        <form method="get" style={{ display: "contents" }}>
+          <input type="hidden" name="q" value={q} />
+          <select name="category" defaultValue={categoryFilter} onChange={handleChange} aria-label="กรองตามหมวดหมู่">
+            <option value="">ทุกหมวดหมู่ (Category)</option>
+            {categories.map((cat) => (
+              <option value={cat.slug} key={cat.slug}>{cat.name}</option>
+            ))}
+          </select>
+          <select name="series" defaultValue={seriesFilter} onChange={handleChange} aria-label="กรองตาม Series">
+            <option value="">ทุก Series</option>
+            {seriesList.map((ser) => (
+              <option value={ser.slug} key={ser.slug}>
+                {ser.name}{ser.categoryName ? ` (${ser.categoryName})` : ""} · {ser.contentCount} บท
+              </option>
+            ))}
+          </select>
+          <select name="sort" defaultValue={sortParam} onChange={handleChange} aria-label="เรียงลำดับ">
+            <option value="published">ใหม่สุด → เก่าสุด (วันเผยแพร่)</option>
+            <option value="updated">อัปเดตล่าสุด</option>
+            <option value="relevance">ความเกี่ยวข้อง</option>
+          </select>
+          {(categoryFilter || seriesFilter || q || sortParam !== "published") && (
+            <Link href={clearUrl as Route} className="text-link">ล้างตัวกรอง</Link>
+          )}
+        </form>
+        <div className="view-toggle" aria-label="รูปแบบการแสดงผล">
+          <button type="button" className={view === "card" ? "active" : ""} onClick={() => updateView("card")} aria-label="มุมมองการ์ด"><Grid2X2 size={16} /></button>
+          <button type="button" className={view === "list" ? "active" : ""} onClick={() => updateView("list")} aria-label="มุมมองรายการ"><List size={17} /></button>
+        </div>
+        <div className="density-toggle" aria-label="ความหนาแน่น">
+          <button type="button" className={density === "compact" ? "active" : ""} onClick={() => updateDensity("compact")} aria-label="กะทัดรัด" title="Compact">S</button>
+          <button type="button" className={density === "standard" ? "active" : ""} onClick={() => updateDensity("standard")} aria-label="ปกติ" title="Standard">M</button>
+          <button type="button" className={density === "comfortable" ? "active" : ""} onClick={() => updateDensity("comfortable")} aria-label="สบายตา" title="Comfortable">L</button>
+        </div>
       </div>
-      <div className="density-toggle" aria-label="ความหนาแน่น">
-        <button className={density === "compact" ? "active" : ""} onClick={() => updateDensity("compact")} aria-label="กะทัดรัด" title="Compact">S</button>
-        <button className={density === "standard" ? "active" : ""} onClick={() => updateDensity("standard")} aria-label="ปกติ" title="Standard">M</button>
-        <button className={density === "comfortable" ? "active" : ""} onClick={() => updateDensity("comfortable")} aria-label="สบายตา" title="Comfortable">L</button>
-      </div>
+
+      {activeFilters.length > 0 && (
+        <div className="search-active-filters">
+          {activeFilters.map((f) => <span className="tag" key={f}>{f}</span>)}
+          <Link href={clearUrl as Route} className="text-link" style={{ fontSize: ".75rem" }}>ล้างทั้งหมด</Link>
+        </div>
+      )}
+
+      <LibraryView
+        contents={initialResults}
+        preFiltered
+        view={view}
+        density={density}
+        totalCount={totalCount}
+        sortLabel={sortLabel}
+      />
+
+      {totalPages > 1 && (
+        <nav className="pagination-bar" aria-label="แบ่งหน้าบทความ">
+          {prevPageUrl ? (
+            <Link href={prevPageUrl as Route} className="secondary-button"><ChevronLeft size={16} /> หน้าก่อนหน้า</Link>
+          ) : (
+            <span className="secondary-button" aria-disabled="true" style={{ opacity: 0.45 }}><ChevronLeft size={16} /> หน้าก่อนหน้า</span>
+          )}
+          <span className="pagination-status">หน้า {currentPage} จาก {totalPages} ({totalCount} บทความ)</span>
+          {nextPageUrl ? (
+            <Link href={nextPageUrl as Route} className="secondary-button">หน้าถัดไป <ChevronRight size={16} /></Link>
+          ) : (
+            <span className="secondary-button" aria-disabled="true" style={{ opacity: 0.45 }}>หน้าถัดไป <ChevronRight size={16} /></span>
+          )}
+        </nav>
+      )}
     </div>
-
-    {activeFilters.length > 0 && <div className="search-active-filters">
-      {activeFilters.map((f) => <span className="tag" key={f}>{f}</span>)}
-      <Link href={clearUrl as Route} className="text-link" style={{ fontSize: ".75rem" }}>ล้างตัวกรอง</Link>
-    </div>}
-
-    <LibraryView contents={initialResults} preFiltered view={view} density={density} />
-  </div>;
+  );
 }

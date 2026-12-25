@@ -12,9 +12,14 @@ export type { LearningBlock } from "./learning-blocks";
 export interface EditorDraft {
   id?: string;
   title: string;
+  subtitle?: string;
   slug: string;
   excerpt: string;
   categorySlug: string;
+  coverMediaId?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  ogImageUrl?: string;
   tags: string[];
   visibility: "private" | "unlisted" | "public";
   contentType: EditorContentType;
@@ -32,6 +37,7 @@ export interface SaveEditorDraftInput extends Omit<EditorDraft, "contentStatus">
 export interface EditorTaxonomyOptions {
   categories: { name: string; slug: string }[];
   tags: string[];
+  media: { id: string; fileName: string; publicUrl: string | null }[];
 }
 
 export interface QuickCaptureInput {
@@ -54,11 +60,12 @@ async function availableSlug(tx: Prisma.TransactionClient, requestedSlug: string
 }
 
 export async function getEditorTaxonomyOptions(): Promise<EditorTaxonomyOptions> {
-  const [categories, tags] = await Promise.all([
+  const [categories, tags, media] = await Promise.all([
     prisma.category.findMany({ select: { name: true, slug: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.tag.findMany({ select: { name: true }, orderBy: { name: "asc" }, take: 100 }),
+    prisma.media.findMany({ select: { id: true, fileName: true, publicUrl: true }, orderBy: { createdAt: "desc" }, take: 60 }),
   ]);
-  return { categories, tags: tags.map((tag) => tag.name) };
+  return { categories, tags: tags.map((tag) => tag.name), media };
 }
 
 export async function listContentRevisions(contentId: string) {
@@ -111,9 +118,14 @@ export async function getEditorDraft(id: string): Promise<EditorDraft | null> {
   return {
     id: content.id,
     title: content.title,
+    subtitle: content.subtitle ?? "",
     slug: content.slug,
     excerpt: content.excerpt ?? "",
     categorySlug: content.category?.slug ?? "",
+    coverMediaId: content.coverMediaId ?? "",
+    seoTitle: content.seoTitle ?? "",
+    seoDescription: content.seoDescription ?? "",
+    ogImageUrl: content.ogImageUrl ?? "",
     tags: content.tags.map(({ tag }) => tag.name),
     visibility: content.visibility.toLowerCase() as EditorDraft["visibility"],
     contentType: content.contentType,
@@ -134,6 +146,7 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
   const plainText = artifacts.plainText;
   const document = createStoredDocument(artifacts.blocks, input.editorBlocks) as unknown as Prisma.InputJsonValue;
   const category = input.categorySlug ? await prisma.category.findUnique({ where: { slug: input.categorySlug } }) : null;
+  const coverMedia = input.coverMediaId ? await prisma.media.findUnique({ where: { id: input.coverMediaId }, select: { id: true } }) : null;
   const tagNames = [...new Set(input.tags.map((tag) => tag.trim()).filter(Boolean))].slice(0, 20);
 
   return prisma.$transaction(async (tx) => {
@@ -145,6 +158,7 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
     }));
     const data = {
       title: input.title.trim() || "ไม่มีชื่อ",
+      subtitle: input.subtitle?.trim() || null,
       slug,
       excerpt: input.excerpt.trim(),
       visibility: input.visibility.toUpperCase() as "PRIVATE" | "UNLISTED" | "PUBLIC",
@@ -154,6 +168,10 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
       plainText,
       readingTime: Math.max(1, Math.ceil(plainText.split(/\s+/u).filter(Boolean).length / 200)),
       categoryId: category?.id ?? null,
+      coverMediaId: coverMedia?.id ?? null,
+      seoTitle: input.seoTitle?.trim() || null,
+      seoDescription: input.seoDescription?.trim() || null,
+      ogImageUrl: input.ogImageUrl?.trim() || null,
     };
 
     const content = input.id

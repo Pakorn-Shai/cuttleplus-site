@@ -29,7 +29,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
   const [contents, query] = await Promise.all([contentRepository.listAll(), searchParams]);
   const message = query.result ? resultMessages[query.result] : undefined;
   const search = query.q?.trim().toLocaleLowerCase("th") ?? "";
-  const allowedStatuses = new Set(["inbox", "draft", "scheduled", "published", "archived"]);
+  const allowedStatuses = new Set(["inbox", "draft", "in_review", "scheduled", "published", "archived"]);
   const allowedVisibilities = new Set(["private", "unlisted", "public"]);
   const status = query.status && allowedStatuses.has(query.status) ? query.status : "";
   const visibility = query.visibility && allowedVisibilities.has(query.visibility) ? query.visibility : "";
@@ -55,7 +55,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
   return <main className="admin-content">
     <header className="admin-page-head"><div><h2>เนื้อหาทั้งหมด</h2><p>ค้นหา กรอง และจัดการวงจรชีวิตของความรู้</p></div><div style={{ display: "flex", gap: 8, alignItems: "center" }}><div className="view-toggle"><Link href={contentUrl({ view: "card" })} className={view === "card" ? "active" : ""} aria-label="มุมมองการ์ด"><LayoutGrid size={16} /></Link><Link href={contentUrl({ view: "table" })} className={view === "table" ? "active" : ""} aria-label="มุมมองตาราง"><LayoutList size={16} /></Link></div><Link className="secondary-button" href={"/admin/content/import" as Route}><FileText size={16} /> Import Markdown</Link><Link className="primary-button" href="/admin/content/new">+ สร้างบทความ</Link></div></header>
     {message && <p className={`admin-notice ${message.tone}`} role={message.tone === "error" ? "alert" : "status"}>{message.text}</p>}
-    <form className="admin-filters" method="get"><input type="hidden" name="view" value={view} /><label className="search-box"><span className="sr-only">ค้นหาเนื้อหา</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อ เนื้อหา หรือ tag..." /></label><select className="filter-select" name="status" defaultValue={status}><option value="">ทุกสถานะ</option><option value="inbox">Inbox</option><option value="draft">Draft</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select><select className="filter-select" name="visibility" defaultValue={visibility}><option value="">ทุก Visibility</option><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select><button className="secondary-button" type="submit">กรอง</button>{(search || status || visibility) && <Link className="text-link" href={contentUrl({ q: "", status: "", visibility: "" })}>ล้าง</Link>}</form>
+    <form className="admin-filters" method="get"><input type="hidden" name="view" value={view} /><label className="search-box"><span className="sr-only">ค้นหาเนื้อหา</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อ เนื้อหา หรือ tag..." /></label><select className="filter-select" name="status" defaultValue={status}><option value="">ทุกสถานะ</option><option value="inbox">Inbox</option><option value="draft">Draft</option><option value="in_review">In Review</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select><select className="filter-select" name="visibility" defaultValue={visibility}><option value="">ทุก Visibility</option><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select><button className="secondary-button" type="submit">กรอง</button>{(search || status || visibility) && <Link className="text-link" href={contentUrl({ q: "", status: "", visibility: "" })}>ล้าง</Link>}</form>
     <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ</p>
 
     {view === "card" ? <div className="admin-content-grid">{filtered.map((content) => {
@@ -86,7 +86,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
     : <>
     <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th style={{ width: 32 }}><span className="sr-only">เลือก</span></th><th>ชื่อ</th><th>ประเภท</th><th>สถานะ</th><th>Visibility</th><th>หมวดหมู่</th><th>อัปเดต</th><th>จัดการ</th></tr></thead><tbody>{filtered.map((content) => {
       const isScheduled = content.status === "scheduled";
-      const canSchedule = content.status === "draft" || content.status === "inbox";
+      const canSchedule = content.status === "draft" || content.status === "inbox" || content.status === "in_review";
       const lifecycleAction = content.status === "archived" ? "restore" : content.status === "published" ? "draft" : "publish";
       const lifecycleLabel = content.status === "archived" ? "กู้เป็น Draft" : content.status === "published" ? "กลับเป็น Draft" : "เผยแพร่";
       return <tr key={content.id}>

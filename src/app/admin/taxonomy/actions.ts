@@ -23,7 +23,11 @@ const categorySchema = baseSchema.extend({
 });
 const tagSchema = baseSchema;
 const collectionSchema = baseSchema.extend({ visibility: z.enum(["PRIVATE", "UNLISTED", "PUBLIC"]) });
-const seriesSchema = baseSchema.extend({ visibility: z.enum(["PRIVATE", "UNLISTED", "PUBLIC"]), coverUrl: z.string().trim().max(2000).optional() });
+const seriesSchema = baseSchema.extend({
+  visibility: z.enum(["PRIVATE", "UNLISTED", "PUBLIC"]),
+  coverUrl: z.string().trim().max(2000).optional(),
+  categoryId: optionalId,
+});
 
 function value(formData: FormData, key: string) {
   return String(formData.get(key) ?? "");
@@ -202,6 +206,7 @@ export async function saveSeriesAction(formData: FormData) {
     description: value(formData, "description"),
     visibility: value(formData, "visibility"),
     coverUrl: value(formData, "coverUrl"),
+    categoryId: value(formData, "categoryId"),
   });
   if (!parsed.success) pathWithError("/admin/series", "invalid");
   const slug = createSlug(parsed.data.slug || parsed.data.name);
@@ -228,8 +233,22 @@ export async function saveSeriesAction(formData: FormData) {
     await prisma.$transaction(async (tx) => {
       const series = await tx.series.upsert({
         where: { id: parsed.data.id ?? "__new__" },
-        update: { name: parsed.data.name, slug, description: parsed.data.description || null, visibility: parsed.data.visibility, coverUrl: parsed.data.coverUrl || null },
-        create: { name: parsed.data.name, slug, description: parsed.data.description || null, visibility: parsed.data.visibility, coverUrl: parsed.data.coverUrl || null },
+        update: {
+          name: parsed.data.name,
+          slug,
+          description: parsed.data.description || null,
+          visibility: parsed.data.visibility,
+          coverUrl: parsed.data.coverUrl || null,
+          categoryId: parsed.data.categoryId ?? null,
+        },
+        create: {
+          name: parsed.data.name,
+          slug,
+          description: parsed.data.description || null,
+          visibility: parsed.data.visibility,
+          coverUrl: parsed.data.coverUrl || null,
+          categoryId: parsed.data.categoryId ?? null,
+        },
       });
       await tx.seriesItem.deleteMany({ where: { seriesId: series.id } });
       if (orderedIds.length) await tx.seriesItem.createMany({

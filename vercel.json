@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/deploy-migrate.mjs && npm run build",
+  "schedules": {
+    "daily-morning-publish": {
+      "schedule": "0 7 * * *",
+      "timezone": "Asia/Bangkok",
+      "path": "/api/admin/scheduled-publish",
+      "requestMethod": "GET"
+    }
+  }
+}
