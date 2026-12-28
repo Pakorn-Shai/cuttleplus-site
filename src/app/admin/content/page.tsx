@@ -11,7 +11,7 @@ const resultMessages: Record<string, { tone: "success" | "error"; text: string }
   draft: { tone: "success", text: "เปลี่ยนบทความกลับเป็น Draft แล้ว" },
   archive: { tone: "success", text: "เก็บบทความเข้าคลังแล้ว" },
   restore: { tone: "success", text: "กู้บทความจากคลังกลับมาเป็น Draft แล้ว" },
-  scheduled: { tone: "success", text: "ตั้งเวลาเผยแพร่เรียบร้อย ระบบจะปล่อยอัตโนมัติในรอบ 07:00 / 12:00 / 17:00 น. เวลาไทย" },
+  scheduled: { tone: "success", text: "ตั้งเวลาเผยแพร่เรียบร้อย ระบบจะตรวจและปล่อยอัตโนมัติทุก 15 นาทีตามเวลาไทย" },
   bulk_scheduled: { tone: "success", text: "จัดคิวตั้งเวลาเผยแพร่เรียงตาม Series เรียบร้อย (รอบ 07:00 / 12:00 / 17:00 น. เวลาไทย)" },
   scheduler_ran: { tone: "success", text: "ตรวจสอบคิวตั้งเวลาเรียบร้อยแล้ว" },
   no_schedulable: { tone: "error", text: "ไม่มีบทความฉบับร่างที่พร้อมตั้งเวลาในรายการที่เลือก (ต้องเป็น Draft/Inbox/In Review และมีชื่อ slug กับเนื้อหา)" },
@@ -66,7 +66,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
     <header className="admin-page-head">
       <div>
         <h2>เนื้อหาทั้งหมด</h2>
-        <p>ค้นหา กรอง และจัดคิวเผยแพร่อัตโนมัติทุกวันเวลา 07:00 · 12:00 · 17:00 น. (เวลาไทย)</p>
+        <p>ค้นหา กรอง และตั้งเวลาเผยแพร่อัตโนมัติได้ทุกวัน-เวลา (ตรวจคิวทุก 15 นาที เวลาไทย)</p>
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         {scheduledItems.length > 0 && (
@@ -84,7 +84,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
     </header>
     {message && <p className={`admin-notice ${message.tone}`} role={message.tone === "error" ? "alert" : "status"}>{message.text}</p>}
     <form className="admin-filters" method="get"><input type="hidden" name="view" value={view} /><label className="search-box"><span className="sr-only">ค้นหาเนื้อหา</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อ เนื้อหา Series หรือ tag..." /></label><select className="filter-select" name="status" defaultValue={status}><option value="">ทุกสถานะ</option><option value="inbox">Inbox</option><option value="draft">Draft</option><option value="in_review">In Review</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select><select className="filter-select" name="visibility" defaultValue={visibility}><option value="">ทุก Visibility</option><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select><button className="secondary-button" type="submit">กรอง</button>{(search || status || visibility) && <Link className="text-link" href={contentUrl({ q: "", status: "", visibility: "" })}>ล้าง</Link>}</form>
-    <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ · รอบว่างถัดไป: {formatBangkokDateTime(nextSlot.date)}</p>
+    <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ{scheduledItems.length > 0 ? ` · รอเผยแพร่ ${scheduledItems.length} รายการ` : ""}</p>
 
     {view === "card" ? <div className="admin-content-grid">{filtered.map((content) => {
       const lifecycleAction = content.status === "archived" ? "restore" : content.status === "published" ? "draft" : "publish";
@@ -125,7 +125,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
       <td><div className="table-actions">
         <Link className="icon-button" href={`/admin/content/${content.id}/edit` as Route} aria-label="แก้ไข" title="แก้ไข"><Pencil size={14} /></Link>
         {isScheduled ? <form action={clearContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><button className="status-action-button" type="submit"><X size={14} /> ยกเลิกการตั้งเวลา</button></form> : <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value={lifecycleAction} /><button className="status-action-button" type="submit"><Globe2 size={14} /> {lifecycleLabel}</button></form>}
-        {canSchedule && <form className="schedule-form" action={setContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><input type="date" name="scheduleDate" defaultValue={nextSlot.dateStr} required aria-label="วันที่ต้องการเผยแพร่" /><select name="scheduleSlot" defaultValue={nextSlot.slot} aria-label="รอบเวลาเผยแพร่ (เวลาไทย)">{PUBLISH_SLOTS.map((slot) => <option key={slot} value={slot}>{slot} น.</option>)}</select><button className="status-action-button" type="submit"><CalendarClock size={14} /> ตั้งเวลา</button></form>}
+        {canSchedule && <form className="schedule-form" action={setContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><input type="datetime-local" name="scheduledAt" required aria-label="วันและเวลาที่ต้องการเผยแพร่ (เวลาไทย)" /><button className="status-action-button" type="submit"><CalendarClock size={14} /> ตั้งเวลา</button></form>}
         {content.status !== "archived" && <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value="archive" /><button className="icon-button" type="submit" aria-label="เก็บถาวร" title="เก็บถาวร"><Archive size={14} /></button></form>}
         <form action={duplicateContentAction}><input type="hidden" name="contentId" value={content.id} /><button className="icon-button" type="submit" aria-label="ทำสำเนา" title="ทำสำเนา"><Copy size={14} /></button></form>
         <form action={deleteContentAction}><input type="hidden" name="contentId" value={content.id} /><ConfirmButton className="icon-button" type="submit" aria-label="ลบ" title="ลบ" message={`ลบ "${content.title}"? ข้อมูลจะถูก soft-delete และสามารถกู้คืนได้`}><Trash2 size={14} /></ConfirmButton></form>

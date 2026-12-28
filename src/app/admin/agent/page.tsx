@@ -139,7 +139,7 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
         <div className="panel-head">
           <h3><CalendarClock size={16} style={{ verticalAlign: "middle", marginRight: 6 }} /> คิวรอเผยแพร่อัตโนมัติ (Scheduled · {scheduledItems.length})</h3>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <span className="pill">Vercel Schedule · 07:00 · 12:00 · 17:00 น. Asia/Bangkok</span>
+            <span className="pill">Vercel Schedule · ตรวจทุก 15 นาที (Asia/Bangkok)</span>
             {scheduledItems.length > 0 && (
               <form action={runScheduledPublishNowAction}>
                 <input type="hidden" name="returnTo" value="agent" />
@@ -220,7 +220,7 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
             <p><code>POST /api/agent/v1/drafts</code> — ส่งแพ็กเกจบทความ (<code>schemaVersion: 1</code>, รองรับ <code>requestId</code> กันซ้ำ, สถานะ <code>DRAFT</code>/<code>IN_REVIEW</code> เท่านั้น)</p>
             <p><code>PATCH /api/agent/v1/drafts/[id]</code> — อัปเดต Draft เดิม (ไม่อนุญาตให้แก้บทความที่ Published แล้ว)</p>
             <p><code>POST /api/agent/v1/media</code> — อัปโหลดรูปภาพ / SVG (sanitized) / PDF พร้อม alt text และ provenance</p>
-            <p><code>GET /api/admin/scheduled-publish</code> — Cron เผยแพร่บทความตามกำหนด (ตั้งเวลาใน <code>vercel.json</code> ทุกวัน 07:00 · 12:00 · 17:00 น. เวลาไทย)</p>
+            <p><code>GET /api/admin/scheduled-publish</code> — Cron เผยแพร่บทความตามกำหนด (ตั้งเวลาใน <code>vercel.json</code> ตรวจทุก 15 นาที เวลาไทย)</p>
           </div>
           {agentLogs.length > 0 && (
             <ul className="scheduled-simple-list" style={{ marginTop: 16 }}>
