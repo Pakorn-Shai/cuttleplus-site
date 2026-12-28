@@ -8,10 +8,18 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireOwner } from "@/lib/auth";
 import { importMarkdown } from "@/core/content/import";
+import { compareBySeriesOrder, generatePublishSlots, parseBangkokScheduleInput } from "@/core/content/schedule-slots";
+import { publishDueScheduledContent } from "@/core/content/scheduler";
 
 const actionSchema = z.object({ contentId: z.string().cuid(), action: z.enum(["publish", "draft", "archive", "restore"]), returnTo: z.enum(["content", "inbox"]).default("content") });
 
-const scheduleSchema = z.object({ contentId: z.string().cuid(), scheduledAt: z.string().min(1), returnTo: z.enum(["content", "inbox"]).default("content") });
+const scheduleSchema = z.object({
+  contentId: z.string().cuid(),
+  scheduleDate: z.string().optional(),
+  scheduleSlot: z.string().optional(),
+  scheduledAt: z.string().optional(),
+  returnTo: z.enum(["content", "inbox"]).default("content"),
+});
 
 const importMarkdownSchema = z.object({
   markdown: z.string().min(1, "Markdown content is required"),
@@ -100,10 +108,20 @@ export async function updateContentStatusAction(formData: FormData) {
 
 export async function setContentScheduleAction(formData: FormData) {
   const owner = await requireOwner();
-  const parsed = scheduleSchema.safeParse({ contentId: formData.get("contentId"), scheduledAt: formData.get("scheduledAt"), returnTo: formData.get("returnTo") ?? "content" });
+  const parsed = scheduleSchema.safeParse({
+    contentId: formData.get("contentId"),
+    scheduleDate: formData.get("scheduleDate")?.toString() || undefined,
+    scheduleSlot: formData.get("scheduleSlot")?.toString() || undefined,
+    scheduledAt: formData.get("scheduledAt")?.toString() || undefined,
+    returnTo: formData.get("returnTo") ?? "content",
+  });
   if (!parsed.success) redirect("/admin/content?result=invalid");
-  const scheduledAt = new Date(parsed.data.scheduledAt);
-  if (Number.isNaN(scheduledAt.getTime())) redirect("/admin/content?result=invalid");
+  const scheduledAt = parseBangkokScheduleInput({
+    scheduleDate: parsed.data.scheduleDate,
+    scheduleSlot: parsed.data.scheduleSlot,
+    scheduledAt: parsed.data.scheduledAt,
+  });
+  if (!scheduledAt) redirect("/admin/content?result=invalid");
   const existing = await prisma.content.findUnique({ where: { id: parsed.data.contentId } });
   if (!existing) redirect("/admin/content?result=not_found");
   if (!existing.title.trim() || !existing.slug.trim() || !existing.plainText.trim()) redirect("/admin/content?result=incomplete");
@@ -113,12 +131,151 @@ export async function setContentScheduleAction(formData: FormData) {
       where: { id: existing.id },
       data: { status: "SCHEDULED", scheduledAt },
     });
-    await tx.auditLog.create({ data: { userId: owner.id, action: "CONTENT_SCHEDULED", entityType: "Content", entityId: existing.id, metadataJson: { scheduledAt: scheduledAt.toISOString() } } });
+    await tx.auditLog.create({
+      data: {
+        userId: owner.id,
+        action: "CONTENT_SCHEDULED",
+        entityType: "Content",
+        entityId: existing.id,
+        metadataJson: { scheduledAt: scheduledAt.toISOString() },
+      },
+    });
   });
 
   revalidatePath("/admin/content");
   revalidatePath("/admin/inbox");
+  revalidatePath("/admin/agent");
+  revalidatePath("/admin/series");
   redirect(`/admin/${parsed.data.returnTo}?result=scheduled`);
+}
+
+export async function bulkScheduleBySeriesAction(formData: FormData) {
+  const owner = await requireOwner();
+  const returnToRaw = formData.get("returnTo")?.toString();
+  const returnTo = returnToRaw === "series" ? "series" : "content";
+  const seriesId = formData.get("seriesId")?.toString().trim() || undefined;
+  const startDate = formData.get("startDate")?.toString().trim() || undefined;
+  const startSlot = formData.get("startSlot")?.toString().trim() || undefined;
+  const selectedIds = formData.getAll("ids").filter((id): id is string => typeof id === "string" && id.length > 0);
+
+  if (!seriesId && selectedIds.length === 0) {
+    redirect(`/admin/${returnTo}?result=invalid` as Route);
+  }
+
+  const schedulableStatuses = ["DRAFT" as const, "INBOX" as const, "IN_REVIEW" as const, "READY" as const];
+  const candidates = await prisma.content.findMany({
+    where: {
+      deletedAt: null,
+      status: { in: schedulableStatuses },
+      ...(seriesId ? { seriesItems: { some: { seriesId } } } : { id: { in: selectedIds } }),
+    },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      plainText: true,
+      createdAt: true,
+      seriesItems: {
+        where: seriesId ? { seriesId } : undefined,
+        select: { position: true, series: { select: { name: true } } },
+        orderBy: { position: "asc" },
+        take: 1,
+      },
+    },
+  });
+
+  const eligible = candidates.filter((item) => item.title.trim() && item.slug.trim() && item.plainText.trim());
+  if (eligible.length === 0) {
+    redirect(`/admin/${returnTo}?result=no_schedulable` as Route);
+  }
+
+  const ordered = [...eligible].sort((a, b) =>
+    compareBySeriesOrder(
+      {
+        title: a.title,
+        createdAt: a.createdAt,
+        seriesName: a.seriesItems[0]?.series.name ?? null,
+        seriesPosition: a.seriesItems[0]?.position ?? null,
+      },
+      {
+        title: b.title,
+        createdAt: b.createdAt,
+        seriesName: b.seriesItems[0]?.series.name ?? null,
+        seriesPosition: b.seriesItems[0]?.position ?? null,
+      },
+    ),
+  );
+
+  const existingScheduled = await prisma.content.findMany({
+    where: { status: "SCHEDULED", scheduledAt: { not: null }, deletedAt: null },
+    select: { scheduledAt: true },
+  });
+  const occupiedTimestamps = new Set(existingScheduled.map((item) => item.scheduledAt!.getTime()));
+  const slots = generatePublishSlots(ordered.length, { startDate, startSlot, occupiedTimestamps });
+
+  await prisma.$transaction(async (tx) => {
+    for (let i = 0; i < ordered.length; i += 1) {
+      await tx.content.update({
+        where: { id: ordered[i].id },
+        data: { status: "SCHEDULED", scheduledAt: slots[i] },
+      });
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: owner.id,
+        action: "CONTENT_BULK_SCHEDULED",
+        entityType: seriesId ? "Series" : "Content",
+        entityId: seriesId ?? null,
+        metadataJson: {
+          count: ordered.length,
+          items: ordered.map((item, idx) => ({
+            id: item.id,
+            title: item.title,
+            series: item.seriesItems[0]?.series.name ?? null,
+            position: item.seriesItems[0]?.position ?? null,
+            scheduledAt: slots[idx].toISOString(),
+          })),
+        },
+      },
+    });
+  });
+
+  revalidatePath("/admin");
+  revalidatePath("/admin/content");
+  revalidatePath("/admin/inbox");
+  revalidatePath("/admin/agent");
+  revalidatePath("/admin/series");
+  redirect(`/admin/${returnTo}?result=bulk_scheduled&count=${ordered.length}` as Route);
+}
+
+export async function runScheduledPublishNowAction(formData: FormData) {
+  await requireOwner();
+  const returnToRaw = formData.get("returnTo")?.toString();
+  const returnTo = returnToRaw === "agent" ? "agent" : "content";
+  const summary = await publishDueScheduledContent();
+
+  if (summary.published > 0) {
+    revalidatePath("/");
+    revalidatePath("/knowledge");
+    revalidatePath("/categories");
+    revalidatePath("/categories/[slug]", "page");
+    revalidatePath("/tags");
+    revalidatePath("/tags/[slug]", "page");
+    revalidatePath("/series");
+    revalidatePath("/series/[slug]", "page");
+    revalidatePath("/collections");
+    revalidatePath("/collections/[slug]", "page");
+    revalidatePath("/sitemap.xml");
+    revalidatePath("/llms.txt");
+    for (const item of summary.items) {
+      if (item.result === "published") revalidatePath(`/knowledge/${item.slug}`);
+    }
+  }
+  revalidatePath("/admin");
+  revalidatePath("/admin/content");
+  revalidatePath("/admin/agent");
+  revalidatePath("/admin/series");
+  redirect(`/admin/${returnTo}?result=scheduler_ran&published=${summary.published}` as Route);
 }
 
 export async function deleteContentAction(formData: FormData) {

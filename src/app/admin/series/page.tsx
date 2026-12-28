@@ -1,5 +1,7 @@
-import { ListOrdered, Trash2 } from "lucide-react";
+import { CalendarClock, ListOrdered, Trash2 } from "lucide-react";
+import { bulkScheduleBySeriesAction } from "@/app/admin/content/actions";
 import { deleteSeriesAction, saveSeriesAction } from "@/app/admin/taxonomy/actions";
+import { nextPublishSlot, PUBLISH_SLOTS } from "@/core/content/schedule-slots";
 import { prisma } from "@/lib/prisma";
 
 const errorMessages: Record<string, string> = {
@@ -8,8 +10,8 @@ const errorMessages: Record<string, string> = {
   duplicate: "ชื่อ slug นี้ถูกใช้งานแล้ว",
 };
 
-export default async function SeriesAdminPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const [{ error }, seriesList, contents, categories] = await Promise.all([
+export default async function SeriesAdminPage({ searchParams }: { searchParams: Promise<{ error?: string; result?: string; count?: string }> }) {
+  const [{ error, result, count }, seriesList, contents, categories, scheduledContents] = await Promise.all([
     searchParams,
     prisma.series.findMany({
       include: {
@@ -20,11 +22,17 @@ export default async function SeriesAdminPage({ searchParams }: { searchParams: 
     }),
     prisma.content.findMany({ where: { deletedAt: null }, select: { id: true, title: true, status: true }, orderBy: { updatedAt: "desc" } }),
     prisma.category.findMany({ select: { id: true, name: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
+    prisma.content.findMany({ where: { status: "SCHEDULED", scheduledAt: { not: null }, deletedAt: null }, select: { scheduledAt: true } }),
   ]);
 
+  const occupiedSlots = new Set(scheduledContents.map((item) => item.scheduledAt!.getTime()));
+  const nextSlot = nextPublishSlot(new Date(), occupiedSlots);
+
   return <main className="admin-content">
-    <header className="admin-page-head"><div><h2>Series</h2><p>จัดบทความเป็นลำดับการอ่าน เช่น หมวด SQL → Series MS-SQL, SQLite, MongoDB</p></div></header>
+    <header className="admin-page-head"><div><h2>Series</h2><p>จัดบทความเป็นลำดับการอ่าน และตั้งเวลาปล่อยอัตโนมัติเรียงตามลำดับบท (07:00 · 12:00 · 17:00 น.)</p></div></header>
     {error && <div className="admin-alert">{errorMessages[error] ?? "ดำเนินการไม่สำเร็จ กรุณาลองใหม่"}</div>}
+    {result === "bulk_scheduled" && <p className="admin-notice success" role="status">ตั้งเวลาเผยแพร่เรียงตามลำดับ Series แล้ว {count ?? ""} บทความ (รอบ 07:00 / 12:00 / 17:00 น. เวลาไทย)</p>}
+    {result === "no_schedulable" && <p className="admin-notice error" role="alert">ไม่มีบทความฉบับร่างที่พร้อมตั้งเวลาใน Series นี้</p>}
     <section className="admin-panel taxonomy-create"><div className="panel-head"><h3>สร้าง Series</h3></div><form action={saveSeriesAction} className="taxonomy-form panel-body">
       <label>ชื่อ<input name="name" required maxLength={120} placeholder="เช่น MS-SQL, SQLite, MongoDB" /></label>
       <label>Slug<input name="slug" placeholder="เว้นว่างเพื่อสร้างอัตโนมัติ" maxLength={140} /></label>
@@ -41,8 +49,21 @@ export default async function SeriesAdminPage({ searchParams }: { searchParams: 
         ...series.items.map((item) => ({ id: item.content.id, title: item.content.title, status: item.content.status })),
         ...contents.filter((content) => !selectedIds.has(content.id)),
       ];
+      const schedulableCount = series.items.filter((item) => !item.content.deletedAt && ["DRAFT", "INBOX", "IN_REVIEW", "READY"].includes(item.content.status)).length;
       return <details className="taxonomy-card collection-card" key={series.id}>
         <summary><span className="taxonomy-icon"><ListOrdered size={15} /></span><div><strong>{series.name}</strong><span>/{series.slug}{series.category ? ` · หมวด ${series.category.name}` : ""} · {series.items.length} บท · {series.visibility.toLowerCase()}</span></div><span>จัดการ</span></summary>
+        {schedulableCount > 0 && (
+          <form action={bulkScheduleBySeriesAction} className="series-schedule-bar">
+            <input type="hidden" name="seriesId" value={series.id} />
+            <input type="hidden" name="returnTo" value="series" />
+            <span className="muted">ตั้งเวลาเผยแพร่ {schedulableCount} บทที่ยังไม่ปล่อยตามลำดับ Series:</span>
+            <input type="date" name="startDate" defaultValue={nextSlot.dateStr} required aria-label="วันที่เริ่มปล่อย Series" />
+            <select name="startSlot" defaultValue={nextSlot.slot} aria-label="รอบแรกที่เริ่มปล่อย Series">
+              {PUBLISH_SLOTS.map((slot) => <option key={slot} value={slot}>{slot} น.</option>)}
+            </select>
+            <button className="secondary-button" type="submit"><CalendarClock size={14} /> ตั้งเวลาเรียงตาม Series</button>
+          </form>
+        )}
         <form action={saveSeriesAction} className="taxonomy-form taxonomy-edit">
           <input name="id" type="hidden" value={series.id} />
           <label>ชื่อ<input name="name" defaultValue={series.name} required /></label>

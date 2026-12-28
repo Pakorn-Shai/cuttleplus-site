@@ -40,8 +40,6 @@ yarn-error.log*
 .pnpm-debug.log*
 prisma/dev.db
 public/uploads/
-public/duckdb/
-public/sqlite/
 !.gitkeep
 
 # Test artifacts

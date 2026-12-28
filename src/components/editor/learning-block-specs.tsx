@@ -8,7 +8,7 @@ const learningPropSchema = { data: { default: "" } } as const;
 
 function LearningBlockPreview({ data, kind }: { data: string; kind: string }) {
   let title = kind;
-  let detail = "ตั้งค่าผ่าน Learning Example inspector ใต้ Editor";
+  let detail = "Legacy learning block";
   try {
     const parsed = contentBlockSchema.safeParse(JSON.parse(data));
     if (parsed.success) {
@@ -18,7 +18,7 @@ function LearningBlockPreview({ data, kind }: { data: string; kind: string }) {
       if (block.type === "automation-script") { title = `Automation · ${block.platform}`; detail = block.title; }
     }
   } catch {}
-  return <div className="native-learning-block" contentEditable={false}><strong>{title}</strong><span>{detail}</span><small>Metadata อยู่ใน BlockNote document · แก้ไขใน inspector ด้านล่าง</small></div>;
+  return <div className="native-learning-block" contentEditable={false}><strong>{title}</strong><span>{detail}</span><small>Legacy block (read-only) — สามารถลบออกแล้วใช้ Code / Table block แทนได้</small></div>;
 }
 
 const executableCodeSpec = createReactBlockSpec(

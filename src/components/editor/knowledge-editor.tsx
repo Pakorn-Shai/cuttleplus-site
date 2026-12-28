@@ -3,20 +3,17 @@
 import "@blocknote/core/fonts/inter.css";
 import "@blocknote/mantine/style.css";
 import { BlockNoteSchema, type PartialBlock } from "@blocknote/core";
-import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
+import { filterSuggestionItems } from "@blocknote/core/extensions";
 import { BlockNoteView } from "@blocknote/mantine";
 import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
-import { AlertTriangle, ArrowLeft, Braces, Check, ChevronDown, Database, Download, Eye, History, Image, Link2, Quote, Sparkles, Workflow } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Download, Eye, History, Image, Link2, Quote, Sparkles } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { EditorContentType, EditorDraft, EditorTaxonomyOptions, LearningBlock } from "@/core/content/editor-service";
-import { learningBlockToEditorBlock, learningBlocksFromEditorBlocks } from "@/core/content/document";
-import { createLearningBlock } from "@/core/content/learning-blocks";
-import { ExecutableCodeAuthoring } from "./executable-code-authoring";
+import { learningBlocksFromEditorBlocks } from "@/core/content/document";
 import { knowledgeEditorBlockSpecs } from "./learning-block-specs";
-import { LearningBlockAuthoring } from "./learning-block-authoring";
 
 const editorSchema = BlockNoteSchema.create({ blockSpecs: knowledgeEditorBlockSpecs });
 
@@ -78,33 +75,8 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
     timer.current = setTimeout(() => void persistDraft(false), 800);
   }
 
-  function applyLearningBlocks(next: LearningBlock[]) {
-    const nextById = new Map(next.map((block) => [block.id, block]));
-    const nativeBlocks = editor.document.filter((block) => block.type === "executableCode" || block.type === "formulaExample" || block.type === "automationScript");
-    const existingIds = new Set<string>();
-    for (const nativeBlock of nativeBlocks) {
-      const parsed = learningBlocksFromEditorBlocks([nativeBlock]);
-      const current = parsed[0];
-      const replacement = current ? nextById.get(current.id) : undefined;
-      if (replacement) {
-        existingIds.add(replacement.id);
-        editor.updateBlock(nativeBlock, { props: { data: JSON.stringify(replacement) } } as never);
-      } else {
-        editor.removeBlocks([nativeBlock]);
-      }
-    }
-    const additions = next.filter((block) => !existingIds.has(block.id)).map(learningBlockToEditorBlock);
-    if (additions.length) editor.insertBlocks(additions as never, editor.document.at(-1)!, "after");
-    stateRef.current.learningBlocks = next;
-    setLearningBlocks(next);
-    scheduleSave();
-  }
-
-  function learningSlashItems() {
+  function customSlashItems() {
     return [
-      { title: "Executable SQL", subtext: "Run with DuckDB or SQLite and save reviewed output", aliases: ["sql", "duckdb", "sqlite", "โค้ด", "คิวรี"], group: "Learning Examples", icon: <Database size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("executable-code")) as never) },
-      { title: "Formula Example", subtext: "DAX, Power Query M, Excel, or Google Sheets", aliases: ["formula", "dax", "excel", "สูตร"], group: "Learning Examples", icon: <Braces size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("formula-example")) as never) },
-      { title: "Automation Script", subtext: "VBA or Google Apps Script with saved output", aliases: ["vba", "apps script", "automation", "สคริปต์"], group: "Learning Examples", icon: <Workflow size={18} />, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, learningBlockToEditorBlock(createLearningBlock("automation-script")) as never) },
       { title: "Callout / กล่องข้อความ", subtext: "Highlight note, tip, or warning", aliases: ["note", "tip", "warning", "aside", "กล่องข้อความ", "หมายเหตุ"], group: "Rich Blocks", icon: <AlertTriangle size={18} />, onItemClick: () => editor.insertBlocks([{ type: "calloutBlock", props: { tone: "note", title: "Note" }, content: [{ type: "text", text: "ข้อความ callout", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
       { title: "Toggle / พับหัวข้อ", subtext: "Collapsible section for details", aliases: ["details", "collapse", "expand", "พับหัวข้อ"], group: "Rich Blocks", icon: <ChevronDown size={18} />, onItemClick: () => editor.insertBlocks([{ type: "toggleBlock", props: { title: "คลิกเพื่อเปิด", open: false }, content: [{ type: "text", text: "เนื้อหาที่ซ่อนอยู่", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
       { title: "Quote / คำพูด", subtext: "Blockquote with optional attribution", aliases: ["blockquote", "cite", "คำพูด", "อ้างอิง"], group: "Rich Blocks", icon: <Quote size={18} />, onItemClick: () => editor.insertBlocks([{ type: "quoteBlock", props: { attribution: "" }, content: [{ type: "text", text: "ข้อความอ้างอิง", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
@@ -180,9 +152,7 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
       <section>
         <input className="editor-title" value={title} onChange={(event) => { setTitle(event.target.value); scheduleSave(); }} aria-label="ชื่อเนื้อหา" />
         <div className="editor-properties"><span className="editor-property">สถานะ: {initialDraft?.contentStatus ?? "ยังไม่สร้าง"}</span><span className="editor-property">Visibility: {visibility}</span><span className="editor-property">ประเภท: {contentTypeLabels[contentType]}</span></div>
-        <div className="blocknote-shell"><BlockNoteView editor={editor} theme="light" slashMenu={false} onChange={() => { const next = learningBlocksFromEditorBlocks(editor.document); stateRef.current.learningBlocks = next; setLearningBlocks(next); scheduleSave(); }}><SuggestionMenuController triggerCharacter="/" getItems={async (query) => filterSuggestionItems([...getDefaultReactSlashMenuItems(editor), ...learningSlashItems()], query)} /></BlockNoteView></div>
-        <ExecutableCodeAuthoring blocks={learningBlocks.filter((block): block is Extract<LearningBlock, { type: "executable-code" }> => block.type === "executable-code")} onChange={(blocks) => applyLearningBlocks([...learningBlocks.filter((block) => block.type !== "executable-code"), ...blocks])} />
-        <LearningBlockAuthoring blocks={learningBlocks.filter((block): block is Extract<LearningBlock, { type: "formula-example" | "automation-script" }> => block.type === "formula-example" || block.type === "automation-script")} onChange={(blocks) => applyLearningBlocks([...learningBlocks.filter((block) => block.type === "executable-code"), ...blocks])} />
+        <div className="blocknote-shell"><BlockNoteView editor={editor} theme="light" slashMenu={false} onChange={() => { const next = learningBlocksFromEditorBlocks(editor.document); stateRef.current.learningBlocks = next; setLearningBlocks(next); scheduleSave(); }}><SuggestionMenuController triggerCharacter="/" getItems={async (query) => filterSuggestionItems([...getDefaultReactSlashMenuItems(editor), ...customSlashItems()], query)} /></BlockNoteView></div>
       </section>
       <aside className="editor-aside">
         <h3>ข้อมูลเนื้อหา</h3>

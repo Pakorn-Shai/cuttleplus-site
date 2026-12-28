@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { AGENT_SCOPES, generateAgentApiKey } from "@/core/agent/auth";
+import { nextPublishSlot, parseBangkokScheduleInput } from "@/core/content/schedule-slots";
 import { requireOwner } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -75,29 +76,6 @@ export async function revokeAgentKeyAction(formData: FormData) {
   redirect("/admin/agent?result=revoked" as Route);
 }
 
-/**
- * Compute next 07:00 Asia/Bangkok (UTC+7 -> 00:00 UTC) timestamp.
- * If it is currently before 07:00 Bangkok time today, schedule for 07:00 today;
- * otherwise schedule for 07:00 tomorrow.
- */
-function nextMorningBangkok0700(now = new Date()): Date {
-  const bangkokOffsetMs = 7 * 60 * 60 * 1000;
-  const bangkokNow = new Date(now.getTime() + bangkokOffsetMs);
-  const target = new Date(Date.UTC(
-    bangkokNow.getUTCFullYear(),
-    bangkokNow.getUTCMonth(),
-    bangkokNow.getUTCDate(),
-    0, // 00:00 UTC == 07:00 ICT
-    0,
-    0,
-    0,
-  ));
-  if (target.getTime() <= now.getTime() + 5 * 60 * 1000) {
-    target.setUTCDate(target.getUTCDate() + 1);
-  }
-  return target;
-}
-
 export async function approveAndScheduleMorningAction(formData: FormData) {
   const owner = await requireOwner();
   const contentId = String(formData.get("contentId") ?? "");
@@ -110,8 +88,21 @@ export async function approveAndScheduleMorningAction(formData: FormData) {
   }
 
   const customTime = String(formData.get("scheduledAt") ?? "").trim();
-  const scheduledAt = customTime ? new Date(customTime) : nextMorningBangkok0700();
-  if (Number.isNaN(scheduledAt.getTime())) redirect("/admin/agent?result=invalid" as Route);
+  const customDate = String(formData.get("scheduleDate") ?? "").trim();
+  const customSlot = String(formData.get("scheduleSlot") ?? "").trim();
+
+  let scheduledAt: Date | null = null;
+  if (customDate || customTime) {
+    scheduledAt = parseBangkokScheduleInput({ scheduleDate: customDate, scheduleSlot: customSlot, scheduledAt: customTime });
+  } else {
+    const occupied = await prisma.content.findMany({
+      where: { status: "SCHEDULED", scheduledAt: { not: null }, deletedAt: null },
+      select: { scheduledAt: true },
+    });
+    const occupiedSet = new Set(occupied.map((item) => item.scheduledAt!.getTime()));
+    scheduledAt = nextPublishSlot(new Date(), occupiedSet).date;
+  }
+  if (!scheduledAt) redirect("/admin/agent?result=invalid" as Route);
 
   await prisma.$transaction(async (tx) => {
     await tx.content.update({
@@ -135,6 +126,7 @@ export async function approveAndScheduleMorningAction(formData: FormData) {
 
   revalidatePath("/admin/agent");
   revalidatePath("/admin/content");
+  revalidatePath("/admin/series");
   revalidatePath("/admin");
   redirect("/admin/agent?result=approved_scheduled" as Route);
 }
