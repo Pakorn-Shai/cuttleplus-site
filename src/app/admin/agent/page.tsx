@@ -1,14 +1,17 @@
 import type { Route } from "next";
 import Link from "next/link";
-import { Bot, CalendarClock, CheckCircle2, Eye, Globe2, KeyRound, Pencil, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
+import { Bot, CalendarClock, CheckCircle2, Eye, Globe2, KeyRound, Pencil, Play, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
+import { runScheduledPublishNowAction } from "@/app/admin/content/actions";
 import { AgentKeyCreator } from "@/components/admin/agent-key-creator";
 import { ConfirmButton } from "@/components/admin/confirm-button";
 import { parseStoredDocument } from "@/core/content/document";
+import { formatBangkokDateTime } from "@/core/content/schedule-slots";
 import { prisma } from "@/lib/prisma";
 import { approveAndScheduleMorningAction, reviewAction, revokeAgentKeyAction } from "./actions";
 
 const messages: Record<string, { tone: "success" | "error"; text: string }> = {
-  approved_scheduled: { tone: "success", text: "อนุมัติและตั้งเวลาเผยแพร่แล้ว ระบบจะปล่อยบทความอัตโนมัติตามกำหนด (ค่าเริ่มต้น 07:00 น. เวลาไทย)" },
+  approved_scheduled: { tone: "success", text: "อนุมัติและตั้งเวลาเผยแพร่แล้ว ระบบจะปล่อยบทความอัตโนมัติตามรอบ (07:00 / 12:00 / 17:00 น. เวลาไทย)" },
+  scheduler_ran: { tone: "success", text: "ตรวจสอบคิวตั้งเวลาเรียบร้อยแล้ว" },
   publish_now: { tone: "success", text: "อนุมัติและเผยแพร่บทความทันทีเรียบร้อยแล้ว" },
   reject_to_draft: { tone: "success", text: "ส่งบทความกลับไปสถานะ Draft แล้ว" },
   revoked: { tone: "success", text: "เพิกถอน Agent API Key แล้ว" },
@@ -18,11 +21,11 @@ const messages: Record<string, { tone: "success" | "error"; text: string }> = {
 };
 
 function formatBangkok(date: Date) {
-  return date.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" });
+  return formatBangkokDateTime(date);
 }
 
-export default async function AdminAgentPage({ searchParams }: { searchParams: Promise<{ result?: string }> }) {
-  const [{ result }, reviewQueue, scheduledItems, apiKeys, agentLogs] = await Promise.all([
+export default async function AdminAgentPage({ searchParams }: { searchParams: Promise<{ result?: string; published?: string }> }) {
+  const [{ result, published }, reviewQueue, scheduledItems, apiKeys, agentLogs] = await Promise.all([
     searchParams,
     prisma.content.findMany({
       where: { deletedAt: null, status: "IN_REVIEW" },
@@ -31,9 +34,9 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
     }),
     prisma.content.findMany({
       where: { deletedAt: null, status: "SCHEDULED" },
-      include: { category: true },
+      include: { category: true, seriesItems: { include: { series: { select: { name: true } } }, orderBy: { position: "asc" }, take: 1 } },
       orderBy: { scheduledAt: "asc" },
-      take: 20,
+      take: 30,
     }),
     prisma.agentApiKey.findMany({ orderBy: { createdAt: "desc" } }),
     prisma.auditLog.findMany({
@@ -43,14 +46,17 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
     }),
   ]);
 
-  const notice = result ? messages[result] : undefined;
+  const baseNotice = result ? messages[result] : undefined;
+  const notice = baseNotice && result === "scheduler_ran" && published !== undefined
+    ? { ...baseNotice, text: Number(published) > 0 ? `เผยแพร่บทความที่ถึงกำหนดแล้ว ${published} รายการ` : "ยังไม่มีบทความที่ถึงเวลาเผยแพร่ในขณะนี้" }
+    : baseNotice;
 
   return (
     <main className="admin-content">
       <header className="admin-page-head">
         <div>
           <h2><Bot size={20} style={{ verticalAlign: "middle", marginRight: 6 }} /> คิวตรวจบทความ &amp; External AI Agent API</h2>
-          <p>ตรวจบทความที่ AI Agent ส่งมาจาก Notion ตอนเย็น แล้วกดอนุมัติตั้งเวลาเผยแพร่เช้าวันถัดไป (07:00 น.) ในคลิกเดียว</p>
+          <p>ตรวจบทความที่ AI Agent ส่งเข้ามา แล้วกดอนุมัติเข้าคิวปล่อยอัตโนมัติทุกวันรอบ 07:00 · 12:00 · 17:00 น. (เวลาไทย)</p>
         </div>
       </header>
 
@@ -67,7 +73,7 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
             <div className="empty-state">
               <CheckCircle2 size={28} />
               <h3>ไม่มีบทความค้างรอตรวจ</h3>
-              <p>เมื่อ AI Agent ส่งแพ็กเกจบทความเข้ามาที่ <code>POST /api/agent/v1/drafts</code> รายการจะมาแสดงที่นี่พร้อมปุ่ม Preview และตั้งเวลาเผยแพร่ตอนเช้า</p>
+              <p>เมื่อ AI Agent ส่งแพ็กเกจบทความเข้ามาที่ <code>POST /api/agent/v1/drafts</code> รายการจะมาแสดงที่นี่พร้อมปุ่ม Preview และตั้งเวลาปล่อยรอบถัดไป</p>
             </div>
           ) : (
             <div className="review-queue-list">
@@ -107,7 +113,7 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
                       <Link className="secondary-button" href={`/admin/content/${item.id}/edit` as Route}><Pencil size={14} /> แก้ไข</Link>
                       <form action={approveAndScheduleMorningAction}>
                         <input type="hidden" name="contentId" value={item.id} />
-                        <button className="primary-button" type="submit"><CalendarClock size={14} /> อนุมัติ &amp; ตั้งเวลาพรุ่งนี้ 07:00 น.</button>
+                        <button className="primary-button" type="submit"><CalendarClock size={14} /> อนุมัติ &amp; ตั้งเวลารอบถัดไป (07:00 / 12:00 / 17:00)</button>
                       </form>
                       <form action={reviewAction}>
                         <input type="hidden" name="contentId" value={item.id} />
@@ -128,11 +134,21 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
         </div>
       </section>
 
-      {/* Scheduled Morning Publish Queue */}
+      {/* Scheduled Publish Queue */}
       <section className="admin-panel">
         <div className="panel-head">
           <h3><CalendarClock size={16} style={{ verticalAlign: "middle", marginRight: 6 }} /> คิวรอเผยแพร่อัตโนมัติ (Scheduled · {scheduledItems.length})</h3>
-          <span className="pill">Vercel Schedule · 07:00 น. Asia/Bangkok</span>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span className="pill">Vercel Schedule · 07:00 · 12:00 · 17:00 น. Asia/Bangkok</span>
+            {scheduledItems.length > 0 && (
+              <form action={runScheduledPublishNowAction}>
+                <input type="hidden" name="returnTo" value="agent" />
+                <button className="secondary-button" type="submit" style={{ minHeight: 30, padding: "0 10px", fontSize: ".72rem" }}>
+                  <Play size={12} /> ปล่อยคิวที่ถึงเวลา
+                </button>
+              </form>
+            )}
+          </div>
         </div>
         <div className="panel-body">
           {scheduledItems.length === 0 ? (
@@ -143,7 +159,7 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
                 <li key={item.id}>
                   <div>
                     <Link href={`/admin/content/${item.id}/edit` as Route}><strong>{item.title}</strong></Link>
-                    <span className="muted"> · {item.category?.name ?? "ยังไม่จัดหมวด"}</span>
+                    <span className="muted"> · {item.category?.name ?? "ยังไม่จัดหมวด"}{item.seriesItems[0] ? ` · Series: ${item.seriesItems[0].series.name} #${item.seriesItems[0].position + 1}` : ""}</span>
                   </div>
                   <span className="pill">{item.scheduledAt ? formatBangkok(item.scheduledAt) : "-"}</span>
                 </li>
@@ -204,7 +220,7 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
             <p><code>POST /api/agent/v1/drafts</code> — ส่งแพ็กเกจบทความ (<code>schemaVersion: 1</code>, รองรับ <code>requestId</code> กันซ้ำ, สถานะ <code>DRAFT</code>/<code>IN_REVIEW</code> เท่านั้น)</p>
             <p><code>PATCH /api/agent/v1/drafts/[id]</code> — อัปเดต Draft เดิม (ไม่อนุญาตให้แก้บทความที่ Published แล้ว)</p>
             <p><code>POST /api/agent/v1/media</code> — อัปโหลดรูปภาพ / SVG (sanitized) / PDF พร้อม alt text และ provenance</p>
-            <p><code>GET /api/admin/scheduled-publish</code> — Cron เผยแพร่บทความตามกำหนด (ตั้งเวลาใน <code>vercel.json</code> ทุกวัน 07:00 น.)</p>
+            <p><code>GET /api/admin/scheduled-publish</code> — Cron เผยแพร่บทความตามกำหนด (ตั้งเวลาใน <code>vercel.json</code> ทุกวัน 07:00 · 12:00 · 17:00 น. เวลาไทย)</p>
           </div>
           {agentLogs.length > 0 && (
             <ul className="scheduled-simple-list" style={{ marginTop: 16 }}>

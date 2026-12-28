@@ -46,10 +46,23 @@ async function handleScheduledPublish(request: Request) {
     if (summary.published > 0) {
       revalidatePath("/");
       revalidatePath("/knowledge");
+      revalidatePath("/categories");
+      revalidatePath("/categories/[slug]", "page");
+      revalidatePath("/tags");
+      revalidatePath("/tags/[slug]", "page");
+      revalidatePath("/series");
+      revalidatePath("/series/[slug]", "page");
+      revalidatePath("/collections");
+      revalidatePath("/collections/[slug]", "page");
       revalidatePath("/sitemap.xml");
       revalidatePath("/llms.txt");
       revalidatePath("/admin");
       revalidatePath("/admin/content");
+      revalidatePath("/admin/agent");
+      revalidatePath("/admin/series");
+      for (const item of summary.items) {
+        if (item.result === "published") revalidatePath(`/knowledge/${item.slug}`);
+      }
     }
     return NextResponse.json({ status: "ok", summary });
   } catch {

@@ -3,7 +3,7 @@
   "buildCommand": "node scripts/deploy-migrate.mjs && npm run build",
   "schedules": {
     "daily-morning-publish": {
-      "schedule": "0 7 * * *",
+      "schedule": "0 7,12,17 * * *",
       "timezone": "Asia/Bangkok",
       "path": "/api/admin/scheduled-publish",
       "requestMethod": "GET"

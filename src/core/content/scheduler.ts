@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { compareBySeriesOrder } from "./schedule-slots";
 
 /**
  * Scheduled publishing.
@@ -15,6 +16,9 @@ import { prisma } from "@/lib/prisma";
  * `status = "SCHEDULED"`, so a second run — or a concurrent run — can never
  * publish the same item twice. Items that fail are reported and stay in the
  * `SCHEDULED` state, so the next run retries them automatically.
+ *
+ * Due items are published in `scheduledAt` order, with ties broken by Series
+ * order (`SeriesItem.position` ascending, then natural title order).
  */
 
 export interface ScheduledPublishItem {
@@ -40,10 +44,40 @@ export async function publishDueScheduledContent(
   now: Date = new Date(),
   publishItem: PublishScheduledItem = publishSingleScheduledItem,
 ): Promise<ScheduledPublishSummary> {
-  const dueItems = await prisma.content.findMany({
+  const rawDueItems = await prisma.content.findMany({
     where: { status: "SCHEDULED", scheduledAt: { lte: now }, deletedAt: null },
-    select: { id: true, slug: true },
-    orderBy: { scheduledAt: "asc" },
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+      scheduledAt: true,
+      createdAt: true,
+      seriesItems: {
+        select: { position: true, series: { select: { name: true } } },
+        orderBy: { position: "asc" },
+        take: 1,
+      },
+    },
+    orderBy: [{ scheduledAt: "asc" }, { createdAt: "asc" }],
+  });
+
+  const dueItems = [...rawDueItems].sort((a, b) => {
+    const timeDiff = (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0);
+    if (timeDiff !== 0) return timeDiff;
+    return compareBySeriesOrder(
+      {
+        title: a.title,
+        createdAt: a.createdAt,
+        seriesName: a.seriesItems[0]?.series.name ?? null,
+        seriesPosition: a.seriesItems[0]?.position ?? null,
+      },
+      {
+        title: b.title,
+        createdAt: b.createdAt,
+        seriesName: b.seriesItems[0]?.series.name ?? null,
+        seriesPosition: b.seriesItems[0]?.position ?? null,
+      },
+    );
   });
 
   const items: ScheduledPublishItem[] = [];

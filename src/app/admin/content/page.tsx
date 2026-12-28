@@ -1,16 +1,20 @@
 import type { Route } from "next";
 import Link from "next/link";
-import { Archive, CalendarClock, Copy, FileText, Globe2, LayoutGrid, LayoutList, Pencil, Search, Trash2, X } from "lucide-react";
+import { Archive, CalendarClock, Copy, FileText, Globe2, LayoutGrid, LayoutList, ListOrdered, Pencil, Play, Search, Trash2, X } from "lucide-react";
 import { contentRepository } from "@/core/content/repository";
+import { formatBangkokDateTime, nextPublishSlot, PUBLISH_SLOTS } from "@/core/content/schedule-slots";
 import { ConfirmButton } from "@/components/admin/confirm-button";
-import { bulkUpdateContentAction, clearContentScheduleAction, deleteContentAction, duplicateContentAction, setContentScheduleAction, updateContentStatusAction } from "./actions";
+import { bulkScheduleBySeriesAction, bulkUpdateContentAction, clearContentScheduleAction, deleteContentAction, duplicateContentAction, runScheduledPublishNowAction, setContentScheduleAction, updateContentStatusAction } from "./actions";
 
 const resultMessages: Record<string, { tone: "success" | "error"; text: string }> = {
   publish: { tone: "success", text: "เผยแพร่บทความแล้ว และตั้ง Visibility เป็น Public ให้อัตโนมัติหากเดิมเป็น Private" },
   draft: { tone: "success", text: "เปลี่ยนบทความกลับเป็น Draft แล้ว" },
   archive: { tone: "success", text: "เก็บบทความเข้าคลังแล้ว" },
   restore: { tone: "success", text: "กู้บทความจากคลังกลับมาเป็น Draft แล้ว" },
-  scheduled: { tone: "success", text: "ตั้งเวลาเผยแพร่เรียบร้อย ระบบจะเผยแพร่ให้อัตโนมัติเมื่อถึงกำหนด" },
+  scheduled: { tone: "success", text: "ตั้งเวลาเผยแพร่เรียบร้อย ระบบจะปล่อยอัตโนมัติในรอบ 07:00 / 12:00 / 17:00 น. เวลาไทย" },
+  bulk_scheduled: { tone: "success", text: "จัดคิวตั้งเวลาเผยแพร่เรียงตาม Series เรียบร้อย (รอบ 07:00 / 12:00 / 17:00 น. เวลาไทย)" },
+  scheduler_ran: { tone: "success", text: "ตรวจสอบคิวตั้งเวลาเรียบร้อยแล้ว" },
+  no_schedulable: { tone: "error", text: "ไม่มีบทความฉบับร่างที่พร้อมตั้งเวลาในรายการที่เลือก (ต้องเป็น Draft/Inbox/In Review และมีชื่อ slug กับเนื้อหา)" },
   unscheduled: { tone: "success", text: "ยกเลิกการตั้งเวลาเผยแพร่ และกลับเป็น Draft แล้ว" },
   deleted: { tone: "success", text: "ลบบทความแล้ว (soft-delete — ข้อมูลยังอยู่ในฐานข้อมูล)" },
   bulk_delete: { tone: "success", text: "ลบบทความที่เลือกแล้ว (soft-delete)" },
@@ -18,27 +22,33 @@ const resultMessages: Record<string, { tone: "success" | "error"; text: string }
   bulk_publish: { tone: "success", text: "เผยแพร่บทความที่เลือกแล้ว" },
   incomplete: { tone: "error", text: "ยังเผยแพร่/ตั้งเวลาไม่ได้: บทความต้องมีชื่อ slug และเนื้อหาอย่างน้อยหนึ่งย่อหน้า" },
   not_found: { tone: "error", text: "ไม่พบบทความที่ต้องการเปลี่ยนสถานะ" },
-  invalid: { tone: "error", text: "คำขอเปลี่ยนสถานะไม่ถูกต้อง" },
+  invalid: { tone: "error", text: "คำขอเปลี่ยนสถานะหรือเวลาไม่ถูกต้อง" },
 };
 
-function formatScheduled(iso: string) {
-  return new Date(iso).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
-}
-
-export default async function AdminContentPage({ searchParams }: { searchParams: Promise<{ result?: string; q?: string; status?: string; visibility?: string; view?: string }> }) {
+export default async function AdminContentPage({ searchParams }: { searchParams: Promise<{ result?: string; count?: string; published?: string; q?: string; status?: string; visibility?: string; view?: string }> }) {
   const [contents, query] = await Promise.all([contentRepository.listAll(), searchParams]);
-  const message = query.result ? resultMessages[query.result] : undefined;
+  const baseMessage = query.result ? resultMessages[query.result] : undefined;
+  const message = baseMessage
+    ? query.result === "bulk_scheduled" && query.count
+      ? { ...baseMessage, text: `จัดคิวตั้งเวลาเผยแพร่ ${query.count} บทความเรียงตาม Series แล้ว (รอบ 07:00 / 12:00 / 17:00 น. เวลาไทย)` }
+      : query.result === "scheduler_ran" && query.published !== undefined
+        ? { ...baseMessage, text: Number(query.published) > 0 ? `เผยแพร่บทความที่ถึงกำหนดแล้ว ${query.published} รายการ` : "ยังไม่มีบทความที่ถึงเวลาเผยแพร่ในขณะนี้" }
+        : baseMessage
+    : undefined;
   const search = query.q?.trim().toLocaleLowerCase("th") ?? "";
   const allowedStatuses = new Set(["inbox", "draft", "in_review", "scheduled", "published", "archived"]);
   const allowedVisibilities = new Set(["private", "unlisted", "public"]);
   const status = query.status && allowedStatuses.has(query.status) ? query.status : "";
   const visibility = query.visibility && allowedVisibilities.has(query.visibility) ? query.visibility : "";
   const view = query.view === "card" ? "card" : "table";
+  const scheduledItems = contents.filter((content) => content.status === "scheduled" && content.scheduledAt);
+  const occupiedSlots = new Set(scheduledItems.map((item) => new Date(item.scheduledAt!).getTime()));
+  const nextSlot = nextPublishSlot(new Date(), occupiedSlots);
   const filtered = contents.filter((content) => {
     if (status && content.status !== status) return false;
     if (visibility && content.visibility !== visibility) return false;
     if (!search) return true;
-    return [content.title, content.slug, content.excerpt, content.category.name, ...content.tags, JSON.stringify(content.blocks)].join(" ").toLocaleLowerCase("th").includes(search);
+    return [content.title, content.slug, content.excerpt, content.category.name, content.series?.name ?? "", ...content.tags, JSON.stringify(content.blocks)].join(" ").toLocaleLowerCase("th").includes(search);
   });
 
   /** Build a URL preserving current filters */
@@ -53,10 +63,28 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
   }
 
   return <main className="admin-content">
-    <header className="admin-page-head"><div><h2>เนื้อหาทั้งหมด</h2><p>ค้นหา กรอง และจัดการวงจรชีวิตของความรู้</p></div><div style={{ display: "flex", gap: 8, alignItems: "center" }}><div className="view-toggle"><Link href={contentUrl({ view: "card" })} className={view === "card" ? "active" : ""} aria-label="มุมมองการ์ด"><LayoutGrid size={16} /></Link><Link href={contentUrl({ view: "table" })} className={view === "table" ? "active" : ""} aria-label="มุมมองตาราง"><LayoutList size={16} /></Link></div><Link className="secondary-button" href={"/admin/content/import" as Route}><FileText size={16} /> Import Markdown</Link><Link className="primary-button" href="/admin/content/new">+ สร้างบทความ</Link></div></header>
+    <header className="admin-page-head">
+      <div>
+        <h2>เนื้อหาทั้งหมด</h2>
+        <p>ค้นหา กรอง และจัดคิวเผยแพร่อัตโนมัติทุกวันเวลา 07:00 · 12:00 · 17:00 น. (เวลาไทย)</p>
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        {scheduledItems.length > 0 && (
+          <form action={runScheduledPublishNowAction}>
+            <input type="hidden" name="returnTo" value="content" />
+            <button className="secondary-button" type="submit" title="ตรวจสอบและเผยแพร่รายการที่เลยเวลาที่กำหนดแล้วตอนนี้">
+              <Play size={14} /> ปล่อยคิวที่ถึงเวลา ({scheduledItems.length})
+            </button>
+          </form>
+        )}
+        <div className="view-toggle"><Link href={contentUrl({ view: "card" })} className={view === "card" ? "active" : ""} aria-label="มุมมองการ์ด"><LayoutGrid size={16} /></Link><Link href={contentUrl({ view: "table" })} className={view === "table" ? "active" : ""} aria-label="มุมมองตาราง"><LayoutList size={16} /></Link></div>
+        <Link className="secondary-button" href={"/admin/content/import" as Route}><FileText size={16} /> Import Markdown</Link>
+        <Link className="primary-button" href="/admin/content/new">+ สร้างบทความ</Link>
+      </div>
+    </header>
     {message && <p className={`admin-notice ${message.tone}`} role={message.tone === "error" ? "alert" : "status"}>{message.text}</p>}
-    <form className="admin-filters" method="get"><input type="hidden" name="view" value={view} /><label className="search-box"><span className="sr-only">ค้นหาเนื้อหา</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อ เนื้อหา หรือ tag..." /></label><select className="filter-select" name="status" defaultValue={status}><option value="">ทุกสถานะ</option><option value="inbox">Inbox</option><option value="draft">Draft</option><option value="in_review">In Review</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select><select className="filter-select" name="visibility" defaultValue={visibility}><option value="">ทุก Visibility</option><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select><button className="secondary-button" type="submit">กรอง</button>{(search || status || visibility) && <Link className="text-link" href={contentUrl({ q: "", status: "", visibility: "" })}>ล้าง</Link>}</form>
-    <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ</p>
+    <form className="admin-filters" method="get"><input type="hidden" name="view" value={view} /><label className="search-box"><span className="sr-only">ค้นหาเนื้อหา</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อ เนื้อหา Series หรือ tag..." /></label><select className="filter-select" name="status" defaultValue={status}><option value="">ทุกสถานะ</option><option value="inbox">Inbox</option><option value="draft">Draft</option><option value="in_review">In Review</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select><select className="filter-select" name="visibility" defaultValue={visibility}><option value="">ทุก Visibility</option><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select><button className="secondary-button" type="submit">กรอง</button>{(search || status || visibility) && <Link className="text-link" href={contentUrl({ q: "", status: "", visibility: "" })}>ล้าง</Link>}</form>
+    <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ · รอบว่างถัดไป: {formatBangkokDateTime(nextSlot.date)}</p>
 
     {view === "card" ? <div className="admin-content-grid">{filtered.map((content) => {
       const lifecycleAction = content.status === "archived" ? "restore" : content.status === "published" ? "draft" : "publish";
@@ -71,6 +99,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
         <div className="admin-content-card-meta">
           <span>{content.type}</span>
           <span>{content.category.name}</span>
+          {content.series && <span>{content.series.name} #{content.series.position}</span>}
           <span>{content.updatedAt}</span>
         </div>
         <div className="admin-content-card-actions">
@@ -91,21 +120,33 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
       const lifecycleLabel = content.status === "archived" ? "กู้เป็น Draft" : content.status === "published" ? "กลับเป็น Draft" : "เผยแพร่";
       return <tr key={content.id}>
       <td><input type="checkbox" name="ids" value={content.id} form="bulk-form" aria-label={`เลือก ${content.title}`} style={{ width: 16, minHeight: 16 }} /></td>
-      <td className="admin-table-title"><Link href={`/admin/content/${content.id}/edit` as Route}><strong>{content.title}</strong><span>/{content.slug}</span></Link></td>
-      <td>{content.type}</td><td><span className={`status-badge ${content.status}`}>{content.status}</span>{isScheduled && content.scheduledAt && <span className="schedule-when"><CalendarClock size={12} /> {formatScheduled(content.scheduledAt)}</span>}</td><td><span className={`status-badge ${content.visibility}`}>{content.visibility}</span></td><td>{content.category.name}</td><td>{content.updatedAt}</td>
+      <td className="admin-table-title"><Link href={`/admin/content/${content.id}/edit` as Route}><strong>{content.title}</strong><span>/{content.slug}{content.series ? ` · Series: ${content.series.name} #${content.series.position}` : ""}</span></Link></td>
+      <td>{content.type}</td><td><span className={`status-badge ${content.status}`}>{content.status}</span>{isScheduled && content.scheduledAt && <span className="schedule-when"><CalendarClock size={12} /> {formatBangkokDateTime(content.scheduledAt)}</span>}</td><td><span className={`status-badge ${content.visibility}`}>{content.visibility}</span></td><td>{content.category.name}</td><td>{content.updatedAt}</td>
       <td><div className="table-actions">
         <Link className="icon-button" href={`/admin/content/${content.id}/edit` as Route} aria-label="แก้ไข" title="แก้ไข"><Pencil size={14} /></Link>
         {isScheduled ? <form action={clearContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><button className="status-action-button" type="submit"><X size={14} /> ยกเลิกการตั้งเวลา</button></form> : <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value={lifecycleAction} /><button className="status-action-button" type="submit"><Globe2 size={14} /> {lifecycleLabel}</button></form>}
-        {canSchedule && <form className="schedule-form" action={setContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><input type="datetime-local" name="scheduledAt" required aria-label="เวลาที่ต้องการเผยแพร่" /><button className="status-action-button" type="submit"><CalendarClock size={14} /> ตั้งเวลา</button></form>}
+        {canSchedule && <form className="schedule-form" action={setContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><input type="date" name="scheduleDate" defaultValue={nextSlot.dateStr} required aria-label="วันที่ต้องการเผยแพร่" /><select name="scheduleSlot" defaultValue={nextSlot.slot} aria-label="รอบเวลาเผยแพร่ (เวลาไทย)">{PUBLISH_SLOTS.map((slot) => <option key={slot} value={slot}>{slot} น.</option>)}</select><button className="status-action-button" type="submit"><CalendarClock size={14} /> ตั้งเวลา</button></form>}
         {content.status !== "archived" && <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value="archive" /><button className="icon-button" type="submit" aria-label="เก็บถาวร" title="เก็บถาวร"><Archive size={14} /></button></form>}
         <form action={duplicateContentAction}><input type="hidden" name="contentId" value={content.id} /><button className="icon-button" type="submit" aria-label="ทำสำเนา" title="ทำสำเนา"><Copy size={14} /></button></form>
         <form action={deleteContentAction}><input type="hidden" name="contentId" value={content.id} /><ConfirmButton className="icon-button" type="submit" aria-label="ลบ" title="ลบ" message={`ลบ "${content.title}"? ข้อมูลจะถูก soft-delete และสามารถกู้คืนได้`}><Trash2 size={14} /></ConfirmButton></form>
       </div></td>
     </tr>; })}</tbody></table>{!filtered.length && <div className="empty-state admin-table-empty"><Search size={28} /><h3>ไม่พบเนื้อหาที่ตรงกับตัวกรอง</h3><p>ลองเปลี่ยนคำค้น สถานะ หรือ Visibility</p></div>}</div>
-    {filtered.length > 0 && <form id="bulk-form" action={bulkUpdateContentAction} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12, padding: "10px 14px", border: "1px solid #e4e5e9", borderRadius: 10, background: "white" }}>
+    {filtered.length > 0 && <form id="bulk-form" action={bulkUpdateContentAction} className="bulk-actions-bar">
       <span style={{ fontSize: ".72rem", color: "#747580" }}>Bulk actions:</span>
       <button type="submit" name="bulkAction" value="publish" className="status-action-button"><Globe2 size={13} /> เผยแพร่ที่เลือก</button>
       <button type="submit" name="bulkAction" value="archive" className="status-action-button"><Archive size={13} /> เก็บถาวรที่เลือก</button>
+      <span className="bulk-divider" aria-hidden="true" />
+      <label className="bulk-slot-label">
+        <span>เริ่มคิว</span>
+        <input type="date" name="startDate" defaultValue={nextSlot.dateStr} aria-label="วันที่เริ่มจัดคิว" />
+      </label>
+      <select name="startSlot" defaultValue={nextSlot.slot} aria-label="รอบแรกที่เริ่มจัดคิว">
+        {PUBLISH_SLOTS.map((slot) => <option key={slot} value={slot}>{slot} น.</option>)}
+      </select>
+      <button type="submit" formAction={bulkScheduleBySeriesAction} className="primary-button" style={{ minHeight: 34, padding: "0 12px", fontSize: ".74rem" }}>
+        <ListOrdered size={13} /> ตั้งเวลาเรียงตาม Series (07:00 / 12:00 / 17:00)
+      </button>
+      <span className="bulk-divider" aria-hidden="true" />
       <ConfirmButton type="submit" name="bulkAction" value="delete" className="danger-button" message="ลบรายการที่เลือก?"><Trash2 size={13} /> ลบที่เลือก</ConfirmButton>
     </form>}
     </>}
