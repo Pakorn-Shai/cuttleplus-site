@@ -6,6 +6,7 @@ import { AgentKeyCreator } from "@/components/admin/agent-key-creator";
 import { ConfirmButton } from "@/components/admin/confirm-button";
 import { parseStoredDocument } from "@/core/content/document";
 import { formatBangkokDateTime } from "@/core/content/schedule-slots";
+import { isSchedulerSecretConfigured } from "@/core/content/scheduler";
 import { prisma } from "@/lib/prisma";
 import { approveAndScheduleMorningAction, reviewAction, revokeAgentKeyAction } from "./actions";
 
@@ -46,6 +47,7 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
     }),
   ]);
 
+  const schedulerConfigured = isSchedulerSecretConfigured();
   const baseNotice = result ? messages[result] : undefined;
   const notice = baseNotice && result === "scheduler_ran" && published !== undefined
     ? { ...baseNotice, text: Number(published) > 0 ? `เผยแพร่บทความที่ถึงกำหนดแล้ว ${published} รายการ` : "ยังไม่มีบทความที่ถึงเวลาเผยแพร่ในขณะนี้" }
@@ -61,6 +63,11 @@ export default async function AdminAgentPage({ searchParams }: { searchParams: P
       </header>
 
       {notice && <p className={`admin-notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>}
+      {scheduledItems.length > 0 && !schedulerConfigured && (
+        <p className="admin-notice error" role="alert">
+          ยังไม่ได้ตั้งค่า <code>CRON_SECRET</code> (ความยาวอย่างน้อย 16 ตัวอักษร) ใน Environment Variables ของ Vercel — ระบบโพสต์อัตโนมัติจะไม่ได้รับสิทธิ์ (401) จนกว่าจะตั้งค่าและ redeploy
+        </p>
+      )}
 
       {/* Review Queue */}
       <section className="admin-panel">

@@ -38,6 +38,12 @@ export interface ScheduledPublishSummary {
   items: ScheduledPublishItem[];
 }
 
+export function isSchedulerSecretConfigured(): boolean {
+  return [process.env.CRON_SECRET, process.env.SCHEDULER_SECRET].some(
+    (s) => typeof s === "string" && s.length >= 16,
+  );
+}
+
 export type PublishScheduledItem = (contentId: string, now: Date) => Promise<"published" | "skipped">;
 
 export async function publishDueScheduledContent(
