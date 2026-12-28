@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Archive, CalendarClock, Copy, FileText, Globe2, LayoutGrid, LayoutList, ListOrdered, Pencil, Play, Search, Trash2, X } from "lucide-react";
 import { contentRepository } from "@/core/content/repository";
 import { formatBangkokDateTime, nextPublishSlot, PUBLISH_SLOTS } from "@/core/content/schedule-slots";
+import { isSchedulerSecretConfigured } from "@/core/content/scheduler";
 import { ConfirmButton } from "@/components/admin/confirm-button";
 import { bulkScheduleBySeriesAction, bulkUpdateContentAction, clearContentScheduleAction, deleteContentAction, duplicateContentAction, runScheduledPublishNowAction, setContentScheduleAction, updateContentStatusAction } from "./actions";
 
@@ -41,9 +42,13 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
   const status = query.status && allowedStatuses.has(query.status) ? query.status : "";
   const visibility = query.visibility && allowedVisibilities.has(query.visibility) ? query.visibility : "";
   const view = query.view === "card" ? "card" : "table";
+  const now = new Date();
+  const nowMs = now.getTime();
   const scheduledItems = contents.filter((content) => content.status === "scheduled" && content.scheduledAt);
+  const overdueCount = scheduledItems.filter((item) => new Date(item.scheduledAt!).getTime() <= nowMs).length;
+  const schedulerConfigured = isSchedulerSecretConfigured();
   const occupiedSlots = new Set(scheduledItems.map((item) => new Date(item.scheduledAt!).getTime()));
-  const nextSlot = nextPublishSlot(new Date(), occupiedSlots);
+  const nextSlot = nextPublishSlot(now, occupiedSlots);
   const filtered = contents.filter((content) => {
     if (status && content.status !== status) return false;
     if (visibility && content.visibility !== visibility) return false;
@@ -72,8 +77,8 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
         {scheduledItems.length > 0 && (
           <form action={runScheduledPublishNowAction}>
             <input type="hidden" name="returnTo" value="content" />
-            <button className="secondary-button" type="submit" title="ตรวจสอบและเผยแพร่รายการที่เลยเวลาที่กำหนดแล้วตอนนี้">
-              <Play size={14} /> ปล่อยคิวที่ถึงเวลา ({scheduledItems.length})
+            <button className={overdueCount > 0 ? "primary-button" : "secondary-button"} type="submit" title="ตรวจสอบและเผยแพร่รายการที่เลยเวลาที่กำหนดแล้วตอนนี้">
+              <Play size={14} /> {overdueCount > 0 ? `ปล่อยคิวที่เลยเวลา (${overdueCount}/${scheduledItems.length})` : `ปล่อยคิวที่ถึงเวลา (${scheduledItems.length})`}
             </button>
           </form>
         )}
@@ -83,8 +88,13 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
       </div>
     </header>
     {message && <p className={`admin-notice ${message.tone}`} role={message.tone === "error" ? "alert" : "status"}>{message.text}</p>}
+    {scheduledItems.length > 0 && !schedulerConfigured && (
+      <p className="admin-notice error" role="alert">
+        ยังไม่ได้ตั้งค่า <code>CRON_SECRET</code> (ความยาวอย่างน้อย 16 ตัวอักษร) ใน Environment Variables ของ Vercel — ระบบโพสต์อัตโนมัติจะไม่ได้รับสิทธิ์ (401) จนกว่าจะตั้งค่าและ redeploy
+      </p>
+    )}
     <form className="admin-filters" method="get"><input type="hidden" name="view" value={view} /><label className="search-box"><span className="sr-only">ค้นหาเนื้อหา</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อ เนื้อหา Series หรือ tag..." /></label><select className="filter-select" name="status" defaultValue={status}><option value="">ทุกสถานะ</option><option value="inbox">Inbox</option><option value="draft">Draft</option><option value="in_review">In Review</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select><select className="filter-select" name="visibility" defaultValue={visibility}><option value="">ทุก Visibility</option><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select><button className="secondary-button" type="submit">กรอง</button>{(search || status || visibility) && <Link className="text-link" href={contentUrl({ q: "", status: "", visibility: "" })}>ล้าง</Link>}</form>
-    <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ{scheduledItems.length > 0 ? ` · รอเผยแพร่ ${scheduledItems.length} รายการ` : ""}</p>
+    <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ{scheduledItems.length > 0 ? ` · รอเผยแพร่ ${scheduledItems.length} รายการ${overdueCount > 0 ? ` (เลยกำหนด ${overdueCount} รายการ)` : ""}` : ""}</p>
 
     {view === "card" ? <div className="admin-content-grid">{filtered.map((content) => {
       const lifecycleAction = content.status === "archived" ? "restore" : content.status === "published" ? "draft" : "publish";
@@ -115,13 +125,14 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
     : <>
     <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th style={{ width: 32 }}><span className="sr-only">เลือก</span></th><th>ชื่อ</th><th>ประเภท</th><th>สถานะ</th><th>Visibility</th><th>หมวดหมู่</th><th>อัปเดต</th><th>จัดการ</th></tr></thead><tbody>{filtered.map((content) => {
       const isScheduled = content.status === "scheduled";
+      const isOverdue = isScheduled && Boolean(content.scheduledAt && new Date(content.scheduledAt).getTime() <= nowMs);
       const canSchedule = content.status === "draft" || content.status === "inbox" || content.status === "in_review";
       const lifecycleAction = content.status === "archived" ? "restore" : content.status === "published" ? "draft" : "publish";
       const lifecycleLabel = content.status === "archived" ? "กู้เป็น Draft" : content.status === "published" ? "กลับเป็น Draft" : "เผยแพร่";
       return <tr key={content.id}>
       <td><input type="checkbox" name="ids" value={content.id} form="bulk-form" aria-label={`เลือก ${content.title}`} style={{ width: 16, minHeight: 16 }} /></td>
       <td className="admin-table-title"><Link href={`/admin/content/${content.id}/edit` as Route}><strong>{content.title}</strong><span>/{content.slug}{content.series ? ` · Series: ${content.series.name} #${content.series.position}` : ""}</span></Link></td>
-      <td>{content.type}</td><td><span className={`status-badge ${content.status}`}>{content.status}</span>{isScheduled && content.scheduledAt && <span className="schedule-when"><CalendarClock size={12} /> {formatBangkokDateTime(content.scheduledAt)}</span>}</td><td><span className={`status-badge ${content.visibility}`}>{content.visibility}</span></td><td>{content.category.name}</td><td>{content.updatedAt}</td>
+      <td>{content.type}</td><td><span className={`status-badge ${content.status}`}>{content.status}</span>{isScheduled && content.scheduledAt && <span className={`schedule-when${isOverdue ? " overdue" : ""}`}><CalendarClock size={12} /> {formatBangkokDateTime(content.scheduledAt)}{isOverdue ? " · เลยกำหนด" : ""}</span>}</td><td><span className={`status-badge ${content.visibility}`}>{content.visibility}</span></td><td>{content.category.name}</td><td>{content.updatedAt}</td>
       <td><div className="table-actions">
         <Link className="icon-button" href={`/admin/content/${content.id}/edit` as Route} aria-label="แก้ไข" title="แก้ไข"><Pencil size={14} /></Link>
         {isScheduled ? <form action={clearContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><button className="status-action-button" type="submit"><X size={14} /> ยกเลิกการตั้งเวลา</button></form> : <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value={lifecycleAction} /><button className="status-action-button" type="submit"><Globe2 size={14} /> {lifecycleLabel}</button></form>}

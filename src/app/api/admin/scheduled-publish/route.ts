@@ -26,18 +26,29 @@ async function handleScheduledPublish(request: Request) {
   const authorization = request.headers.get("authorization") ?? "";
   const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
 
+  const hasCronSecret = typeof process.env.CRON_SECRET === "string" && process.env.CRON_SECRET.length >= 16;
+  const hasSchedulerSecret = typeof process.env.SCHEDULER_SECRET === "string" && process.env.SCHEDULER_SECRET.length >= 16;
   const validSecrets = [process.env.CRON_SECRET, process.env.SCHEDULER_SECRET].filter(
     (s): s is string => typeof s === "string" && s.length >= 16,
   );
   const authorizedByToken = Boolean(bearerToken && validSecrets.some((secret) => tokenMatches(bearerToken, secret)));
+  const scheduleName = request.headers.get("x-vercel-schedule-name") ?? request.headers.get("x-vercel-cron-schedule") ?? null;
 
   if (!owner && !authorizedByToken) {
+    console.warn("[scheduled-publish] Unauthorized request", {
+      method: request.method,
+      hasBearer: Boolean(bearerToken),
+      hasCronSecret,
+      hasSchedulerSecret,
+      scheduleName,
+    });
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const identity = owner?.id ?? "scheduler-cron";
   const rateLimit = await consumeRateLimit("scheduled-publish", identity, 60, 60);
   if (!rateLimit.allowed) {
+    console.warn("[scheduled-publish] Rate limited", { identity: owner ? "owner" : "scheduler-cron", retryAfter: rateLimit.retryAfter });
     return NextResponse.json({ error: "เรียก scheduler ถี่เกินไป กรุณาลองใหม่ภายหลัง" }, { status: 429, headers: { "Retry-After": String(rateLimit.retryAfter) } });
   }
 
@@ -64,8 +75,17 @@ async function handleScheduledPublish(request: Request) {
         if (item.result === "published") revalidatePath(`/knowledge/${item.slug}`);
       }
     }
+    console.info("[scheduled-publish] Completed", {
+      trigger: owner ? "owner" : "token",
+      scheduleName,
+      due: summary.due,
+      published: summary.published,
+      skipped: summary.skipped,
+      failed: summary.failed,
+    });
     return NextResponse.json({ status: "ok", summary });
-  } catch {
+  } catch (error) {
+    console.error("[scheduled-publish] Failed", error);
     return NextResponse.json({ error: "Scheduler ล้มเหลว กรุณาลองใหม่หรือตรวจ log" }, { status: 500 });
   }
 }
