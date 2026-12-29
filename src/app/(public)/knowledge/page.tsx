@@ -26,7 +26,17 @@ export default async function KnowledgePage({
   const seriesFilter = query.series ?? "";
   const tagFilter = query.tag ?? "";
   const sortParam: SearchSort =
-    query.sort === "updated" ? "updated" : query.sort === "relevance" ? "relevance" : q.trim() ? "relevance" : "published";
+    query.sort === "updated"
+      ? "updated"
+      : query.sort === "title_asc"
+        ? "title_asc"
+        : query.sort === "title_desc"
+          ? "title_desc"
+          : query.sort === "relevance"
+            ? "relevance"
+            : q.trim()
+              ? "relevance"
+              : "published";
 
   const results = await contentRepository.searchPublic(q, {
     sort: sortParam,
@@ -59,6 +69,8 @@ export default async function KnowledgePage({
   if (typeFilter) activeFilters.push(`ประเภท: ${typeFilter}`);
   if (tagFilter) activeFilters.push(`แท็ก: ${tagFilter}`);
   if (sortParam === "updated") activeFilters.push("เรียงตาม: อัปเดตล่าสุด");
+  if (sortParam === "title_asc") activeFilters.push("เรียงตาม: หัวข้อ (น้อย → มาก)");
+  if (sortParam === "title_desc") activeFilters.push("เรียงตาม: หัวข้อ (มาก → น้อย)");
 
   function searchUrl(overrides: Record<string, string>) {
     const params = new URLSearchParams();

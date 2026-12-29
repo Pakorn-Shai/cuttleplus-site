@@ -4,8 +4,18 @@ import { Archive, CalendarClock, Copy, FileText, Globe2, LayoutGrid, LayoutList,
 import { contentRepository } from "@/core/content/repository";
 import { formatBangkokDateTime, nextPublishSlot, PUBLISH_SLOTS } from "@/core/content/schedule-slots";
 import { isSchedulerSecretConfigured } from "@/core/content/scheduler";
+import { parseAdminContentSort, sortAdminContents, type AdminContentSort } from "@/core/content/sort";
+import { AdminSortHeader, AdminSortSelect } from "@/components/admin/admin-content-sort";
 import { ConfirmButton } from "@/components/admin/confirm-button";
 import { bulkScheduleBySeriesAction, bulkUpdateContentAction, clearContentScheduleAction, deleteContentAction, duplicateContentAction, runScheduledPublishNowAction, setContentScheduleAction, updateContentStatusAction } from "./actions";
+
+const sortLabels: Record<AdminContentSort, string> = {
+  updated_desc: "อัปเดตล่าสุด (ใหม่ → เก่า)",
+  updated_asc: "อัปเดตล่าสุด (เก่า → ใหม่)",
+  title_asc: "หัวข้อ: น้อย → มาก",
+  title_desc: "หัวข้อ: มาก → น้อย",
+  scheduled_asc: "เวลาตั้งเผยแพร่ (เร็วสุดก่อน)",
+};
 
 const resultMessages: Record<string, { tone: "success" | "error"; text: string }> = {
   publish: { tone: "success", text: "เผยแพร่บทความแล้ว และตั้ง Visibility เป็น Public ให้อัตโนมัติหากเดิมเป็น Private" },
@@ -26,7 +36,7 @@ const resultMessages: Record<string, { tone: "success" | "error"; text: string }
   invalid: { tone: "error", text: "คำขอเปลี่ยนสถานะหรือเวลาไม่ถูกต้อง" },
 };
 
-export default async function AdminContentPage({ searchParams }: { searchParams: Promise<{ result?: string; count?: string; published?: string; q?: string; status?: string; visibility?: string; view?: string }> }) {
+export default async function AdminContentPage({ searchParams }: { searchParams: Promise<{ result?: string; count?: string; published?: string; q?: string; status?: string; visibility?: string; view?: string; sort?: string }> }) {
   const [contents, query] = await Promise.all([contentRepository.listAll(), searchParams]);
   const baseMessage = query.result ? resultMessages[query.result] : undefined;
   const message = baseMessage
@@ -42,6 +52,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
   const status = query.status && allowedStatuses.has(query.status) ? query.status : "";
   const visibility = query.visibility && allowedVisibilities.has(query.visibility) ? query.visibility : "";
   const view = query.view === "card" ? "card" : "table";
+  const sort = parseAdminContentSort(query.sort);
   const now = new Date();
   const nowMs = now.getTime();
   const scheduledItems = contents.filter((content) => content.status === "scheduled" && content.scheduledAt);
@@ -49,23 +60,37 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
   const schedulerConfigured = isSchedulerSecretConfigured();
   const occupiedSlots = new Set(scheduledItems.map((item) => new Date(item.scheduledAt!).getTime()));
   const nextSlot = nextPublishSlot(now, occupiedSlots);
-  const filtered = contents.filter((content) => {
-    if (status && content.status !== status) return false;
-    if (visibility && content.visibility !== visibility) return false;
-    if (!search) return true;
-    return [content.title, content.slug, content.excerpt, content.category.name, content.series?.name ?? "", ...content.tags, JSON.stringify(content.blocks)].join(" ").toLocaleLowerCase("th").includes(search);
-  });
+  const filtered = sortAdminContents(
+    contents.filter((content) => {
+      if (status && content.status !== status) return false;
+      if (visibility && content.visibility !== visibility) return false;
+      if (!search) return true;
+      return [content.title, content.slug, content.excerpt, content.category.name, content.series?.name ?? "", ...content.tags, JSON.stringify(content.blocks)].join(" ").toLocaleLowerCase("th").includes(search);
+    }),
+    sort,
+  );
 
-  /** Build a URL preserving current filters */
+  /** Build a URL preserving current filters, view, and sort */
   function contentUrl(overrides: Record<string, string>) {
     const params = new URLSearchParams();
-    if (query.q) params.set("q", query.q);
-    if (status) params.set("status", status);
-    if (visibility) params.set("visibility", visibility);
-    for (const [k, v] of Object.entries(overrides)) { if (v) params.set(k, v); }
+    if (query.q && !("q" in overrides)) params.set("q", query.q);
+    if (status && !("status" in overrides)) params.set("status", status);
+    if (visibility && !("visibility" in overrides)) params.set("visibility", visibility);
+    if (view === "card" && !("view" in overrides)) params.set("view", "card");
+    if (sort !== "updated_desc" && !("sort" in overrides)) params.set("sort", sort);
+    for (const [k, v] of Object.entries(overrides)) {
+      if (v && !(k === "view" && v === "table") && !(k === "sort" && v === "updated_desc")) {
+        params.set(k, v);
+      }
+    }
     const qs = params.toString();
     return `/admin/content${qs ? `?${qs}` : ""}` as Route;
   }
+
+  const titleDirection = sort === "title_asc" ? "ascending" : sort === "title_desc" ? "descending" : undefined;
+  const updatedDirection = sort === "updated_asc" ? "ascending" : sort === "updated_desc" ? "descending" : undefined;
+  const nextTitleSort = sort === "title_asc" ? "title_desc" : "title_asc";
+  const nextUpdatedSort = sort === "updated_desc" ? "updated_asc" : "updated_desc";
 
   return <main className="admin-content">
     <header className="admin-page-head">
@@ -82,7 +107,10 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
             </button>
           </form>
         )}
-        <div className="view-toggle"><Link href={contentUrl({ view: "card" })} className={view === "card" ? "active" : ""} aria-label="มุมมองการ์ด"><LayoutGrid size={16} /></Link><Link href={contentUrl({ view: "table" })} className={view === "table" ? "active" : ""} aria-label="มุมมองตาราง"><LayoutList size={16} /></Link></div>
+        <div className="view-toggle" role="group" aria-label="รูปแบบการแสดงผล">
+          <Link href={contentUrl({ view: "card" })} className={view === "card" ? "active" : ""} aria-label="มุมมองการ์ด" title="มุมมองการ์ด" aria-current={view === "card" ? "page" : undefined}><LayoutGrid size={16} /></Link>
+          <Link href={contentUrl({ view: "table" })} className={view === "table" ? "active" : ""} aria-label="มุมมองตาราง" title="มุมมองตาราง" aria-current={view === "table" ? "page" : undefined}><LayoutList size={16} /></Link>
+        </div>
         <Link className="secondary-button" href={"/admin/content/import" as Route}><FileText size={16} /> Import Markdown</Link>
         <Link className="primary-button" href="/admin/content/new">+ สร้างบทความ</Link>
       </div>
@@ -93,37 +121,59 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
         ยังไม่ได้ตั้งค่า <code>CRON_SECRET</code> (ความยาวอย่างน้อย 16 ตัวอักษร) ใน Environment Variables ของ Vercel — ระบบโพสต์อัตโนมัติจะไม่ได้รับสิทธิ์ (401) จนกว่าจะตั้งค่าและ redeploy
       </p>
     )}
-    <form className="admin-filters" method="get"><input type="hidden" name="view" value={view} /><label className="search-box"><span className="sr-only">ค้นหาเนื้อหา</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อ เนื้อหา Series หรือ tag..." /></label><select className="filter-select" name="status" defaultValue={status}><option value="">ทุกสถานะ</option><option value="inbox">Inbox</option><option value="draft">Draft</option><option value="in_review">In Review</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select><select className="filter-select" name="visibility" defaultValue={visibility}><option value="">ทุก Visibility</option><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select><button className="secondary-button" type="submit">กรอง</button>{(search || status || visibility) && <Link className="text-link" href={contentUrl({ q: "", status: "", visibility: "" })}>ล้าง</Link>}</form>
-    <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ{scheduledItems.length > 0 ? ` · รอเผยแพร่ ${scheduledItems.length} รายการ${overdueCount > 0 ? ` (เลยกำหนด ${overdueCount} รายการ)` : ""}` : ""}</p>
+    <form className="admin-filters" method="get">
+      <input type="hidden" name="view" value={view} />
+      <label className="search-box"><span className="sr-only">ค้นหาเนื้อหา</span><Search size={15} /><input className="admin-search" name="q" defaultValue={query.q} placeholder="ค้นหาชื่อ เนื้อหา Series หรือ tag..." /></label>
+      <select className="filter-select" name="status" defaultValue={status} aria-label="กรองตามสถานะ"><option value="">ทุกสถานะ</option><option value="inbox">Inbox</option><option value="draft">Draft</option><option value="in_review">In Review</option><option value="scheduled">Scheduled</option><option value="published">Published</option><option value="archived">Archived</option></select>
+      <select className="filter-select" name="visibility" defaultValue={visibility} aria-label="กรองตาม Visibility"><option value="">ทุก Visibility</option><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select>
+      <AdminSortSelect key={sort} currentSort={sort} />
+      <button className="secondary-button" type="submit">กรอง</button>
+      {(search || status || visibility || sort !== "updated_desc") && <Link className="text-link" href={contentUrl({ q: "", status: "", visibility: "", sort: "" })}>ล้าง</Link>}
+    </form>
+    <p className="admin-result-count">แสดง {filtered.length} จาก {contents.length} รายการ · เรียงตาม{sortLabels[sort]}{scheduledItems.length > 0 ? ` · รอเผยแพร่ ${scheduledItems.length} รายการ${overdueCount > 0 ? ` (เลยกำหนด ${overdueCount} รายการ)` : ""}` : ""}</p>
+    <p className="sr-only" role="status">เรียงตาม{sortLabels[sort]} จำนวน {filtered.length} รายการ</p>
 
     {view === "card" ? <div className="admin-content-grid">{filtered.map((content) => {
+      const isScheduled = content.status === "scheduled";
+      const isOverdue = isScheduled && Boolean(content.scheduledAt && new Date(content.scheduledAt).getTime() <= nowMs);
       const lifecycleAction = content.status === "archived" ? "restore" : content.status === "published" ? "draft" : "publish";
       const lifecycleLabel = content.status === "archived" ? "กู้เป็น Draft" : content.status === "published" ? "กลับเป็น Draft" : "เผยแพร่";
       return <article className="admin-content-card" key={content.id}>
-        <div className="admin-content-card-header">
+        <header className="admin-content-card-header">
           <span className={`status-badge ${content.status}`}>{content.status}</span>
           <span className={`status-badge ${content.visibility}`}>{content.visibility}</span>
-        </div>
-        <Link href={`/admin/content/${content.id}/edit` as Route}><h3>{content.title}</h3></Link>
-        <p>{content.excerpt || "ไม่มีคำอธิบาย"}</p>
+          {isScheduled && content.scheduledAt && (
+            <span className={`schedule-when${isOverdue ? " overdue" : ""}`}>
+              <CalendarClock size={12} /> {formatBangkokDateTime(content.scheduledAt)}{isOverdue ? " · เลยกำหนด" : ""}
+            </span>
+          )}
+        </header>
+        <h3 className="admin-content-card-title">
+          <Link href={`/admin/content/${content.id}/edit` as Route}>{content.title}</Link>
+        </h3>
+        <p className="admin-content-card-excerpt">{content.excerpt || "ไม่มีคำอธิบาย"}</p>
         <div className="admin-content-card-meta">
-          <span>{content.type}</span>
-          <span>{content.category.name}</span>
-          {content.series && <span>{content.series.name} #{content.series.position}</span>}
-          <span>{content.updatedAt}</span>
+          <span className="admin-meta-chip">{content.type}</span>
+          <span className="admin-meta-chip">{content.category.name}</span>
+          {content.series && <span className="admin-meta-chip series">{content.series.name} #{content.series.position}</span>}
+          <span className="admin-meta-date">{content.updatedAt}</span>
         </div>
-        <div className="admin-content-card-actions">
+        <footer className="admin-content-card-actions">
           <Link className="icon-button" href={`/admin/content/${content.id}/edit` as Route} aria-label="แก้ไข" title="แก้ไข"><Pencil size={14} /></Link>
-          <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value={lifecycleAction} /><button className="status-action-button" type="submit"><Globe2 size={13} /> {lifecycleLabel}</button></form>
+          {isScheduled ? (
+            <form action={clearContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><button className="status-action-button" type="submit"><X size={13} /> ยกเลิกตั้งเวลา</button></form>
+          ) : (
+            <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value={lifecycleAction} /><button className="status-action-button" type="submit"><Globe2 size={13} /> {lifecycleLabel}</button></form>
+          )}
           {content.status !== "archived" && <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value="archive" /><button className="icon-button" type="submit" aria-label="เก็บถาวร" title="เก็บถาวร"><Archive size={14} /></button></form>}
           <form action={duplicateContentAction}><input type="hidden" name="contentId" value={content.id} /><button className="icon-button" type="submit" aria-label="ทำสำเนา" title="ทำสำเนา"><Copy size={14} /></button></form>
-          <form action={deleteContentAction}><input type="hidden" name="contentId" value={content.id} /><button className="icon-button" type="submit" aria-label="ลบ" title="ลบ"><Trash2 size={14} /></button></form>
-        </div>
+          <form action={deleteContentAction}><input type="hidden" name="contentId" value={content.id} /><ConfirmButton className="icon-button" type="submit" aria-label="ลบ" title="ลบ" message={`ลบ "${content.title}"? ข้อมูลจะถูก soft-delete และสามารถกู้คืนได้`}><Trash2 size={14} /></ConfirmButton></form>
+        </footer>
       </article>;
     })}{!filtered.length && <div className="empty-state" style={{ gridColumn: "1 / -1" }}><Search size={28} /><h3>ไม่พบเนื้อหาที่ตรงกับตัวกรอง</h3><p>ลองเปลี่ยนคำค้น สถานะ หรือ Visibility</p></div>}</div>
 
     : <>
-    <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th style={{ width: 32 }}><span className="sr-only">เลือก</span></th><th>ชื่อ</th><th>ประเภท</th><th>สถานะ</th><th>Visibility</th><th>หมวดหมู่</th><th>อัปเดต</th><th>จัดการ</th></tr></thead><tbody>{filtered.map((content) => {
+    <div className="admin-table-wrap" role="region" aria-labelledby="admin-content-table-caption" tabIndex={0}><table className="admin-table"><caption id="admin-content-table-caption" className="sr-only">รายการเนื้อหาทั้งหมด</caption><thead><tr><th scope="col" style={{ width: 32 }}><span className="sr-only">เลือก</span></th><AdminSortHeader label="ชื่อ" direction={titleDirection} nextHref={contentUrl({ sort: nextTitleSort })} /><th scope="col">ประเภท</th><th scope="col">สถานะ</th><th scope="col">Visibility</th><th scope="col">หมวดหมู่</th><AdminSortHeader label="อัปเดต" direction={updatedDirection} nextHref={contentUrl({ sort: nextUpdatedSort })} /><th scope="col">จัดการ</th></tr></thead><tbody>{filtered.map((content) => {
       const isScheduled = content.status === "scheduled";
       const isOverdue = isScheduled && Boolean(content.scheduledAt && new Date(content.scheduledAt).getTime() <= nowMs);
       const canSchedule = content.status === "draft" || content.status === "inbox" || content.status === "in_review";

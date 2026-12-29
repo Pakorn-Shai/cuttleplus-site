@@ -5,7 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { blocksPlainText, buildContentArtifacts, parseStoredDocument } from "./document";
 import type { CategorySummary, CollectionDetail, CollectionSummary, ContentKind, ContentStatus, KnowledgeContent, RelatedContentSummary, SeriesDetail, SeriesNavigation, SourceSummary, SeriesSummary, TagSummary } from "./types";
 
-export type SearchSort = "published" | "relevance" | "updated";
+import { compareTitles } from "./sort";
+
+export type SearchSort = "published" | "relevance" | "updated" | "title_asc" | "title_desc";
 
 export interface SearchOptions {
   sort?: SearchSort;
@@ -107,6 +109,12 @@ class PrismaContentRepository implements ContentRepository {
     if (options?.tag) contents = contents.filter((c) => c.tags.includes(options.tag!));
 
     if (!term) {
+      if (sort === "title_asc") {
+        return [...contents].sort((a, b) => compareTitles(a.title, b.title, "asc"));
+      }
+      if (sort === "title_desc") {
+        return [...contents].sort((a, b) => compareTitles(a.title, b.title, "desc"));
+      }
       if (sort === "updated") {
         return [...contents].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       }
@@ -177,6 +185,18 @@ class PrismaContentRepository implements ContentRepository {
     });
 
     const matched = scored.filter((r) => r.score >= 0);
+
+    if (sort === "title_asc") {
+      return matched
+        .sort((a, b) => compareTitles(a.item.title, b.item.title, "asc"))
+        .map((r) => ({ ...r.item, matchSnippet: r.snippet || undefined }));
+    }
+
+    if (sort === "title_desc") {
+      return matched
+        .sort((a, b) => compareTitles(a.item.title, b.item.title, "desc"))
+        .map((r) => ({ ...r.item, matchSnippet: r.snippet || undefined }));
+    }
 
     if (sort === "published") {
       return matched
