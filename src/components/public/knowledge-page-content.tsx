@@ -72,7 +72,15 @@ export function KnowledgePageContent({
   }
 
   const sortLabel =
-    sortParam === "updated" ? "อัปเดตล่าสุด" : sortParam === "relevance" && q ? "ความเกี่ยวข้อง" : "เผยแพร่ล่าสุด (ใหม่ → เก่า)";
+    sortParam === "updated"
+      ? "อัปเดตล่าสุด"
+      : sortParam === "title_asc"
+        ? "หัวข้อ (น้อย → มาก)"
+        : sortParam === "title_desc"
+          ? "หัวข้อ (มาก → น้อย)"
+          : sortParam === "relevance" && q
+            ? "ความเกี่ยวข้อง"
+            : "เผยแพร่ล่าสุด (ใหม่ → เก่า)";
 
   return (
     <div className="container">
@@ -106,9 +114,11 @@ export function KnowledgePageContent({
               </option>
             ))}
           </select>
-          <select name="sort" defaultValue={sortParam} onChange={handleChange} aria-label="เรียงลำดับ">
+          <select key={sortParam} name="sort" defaultValue={sortParam} onChange={handleChange} aria-label="เรียงลำดับ">
             <option value="published">ใหม่สุด → เก่าสุด (วันเผยแพร่)</option>
             <option value="updated">อัปเดตล่าสุด</option>
+            <option value="title_asc">หัวข้อ: น้อย → มาก (ก–ฮ / A–Z)</option>
+            <option value="title_desc">หัวข้อ: มาก → น้อย (ฮ–ก / Z–A)</option>
             <option value="relevance">ความเกี่ยวข้อง</option>
           </select>
           {(categoryFilter || seriesFilter || q || sortParam !== "published") && (

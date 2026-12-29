@@ -5,7 +5,7 @@ import { semanticSearch } from "@/core/search/embeddings";
 
 const searchSchema = z.object({
   q: z.string().trim().max(200).default(""),
-  sort: z.enum(["relevance", "updated"]).default("relevance"),
+  sort: z.enum(["published", "relevance", "updated", "title_asc", "title_desc"]).default("relevance"),
   type: z.string().trim().max(50).optional(),
   category: z.string().trim().max(100).optional(),
   tag: z.string().trim().max(100).optional(),
