@@ -58,6 +58,7 @@ export function AnalyticsDashboard() {
 
   const maxDailyViews = Math.max(1, ...data.viewsByDay.map((d) => d.views));
   const labelStep = Math.max(1, Math.ceil(data.viewsByDay.length / 10));
+  const periodLabel = days === 365 ? "1 ปีล่าสุด" : `${days} วันล่าสุด`;
 
   return (
     <div className="analytics-dashboard">
@@ -78,7 +79,7 @@ export function AnalyticsDashboard() {
       <div className="analytics-cards">
         <div className="analytics-card">
           <span className="analytics-card-value">{data.totalViews.toLocaleString()}</span>
-          <span className="analytics-card-label">Page Views ทั้งหมด</span>
+          <span className="analytics-card-label">Page Views ({periodLabel})</span>
         </div>
         <div className="analytics-card">
           <span className="analytics-card-value">{data.todayViews.toLocaleString()}</span>

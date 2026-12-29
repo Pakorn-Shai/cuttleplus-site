@@ -53,7 +53,7 @@ export async function getPageViewSummary(days = 30): Promise<PageViewSummary> {
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
   const [totalViews, todayViews, topPaths, viewsByDay, topReferrers] = await Promise.all([
-    prisma.pageView.count(),
+    prisma.pageView.count({ where: { date: { gte: since } } }),
     prisma.pageView.count({ where: { date: { gte: todayStart } } }),
     prisma.pageView.groupBy({ by: ["path"], _count: { path: true }, orderBy: { _count: { path: "desc" } }, take: 20, where: { date: { gte: since } } }),
     prisma.pageView.findMany({
