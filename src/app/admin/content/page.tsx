@@ -1,6 +1,7 @@
 import type { Route } from "next";
 import Link from "next/link";
-import { Archive, CalendarClock, Copy, FileText, Globe2, LayoutGrid, LayoutList, ListOrdered, Pencil, Play, Search, Trash2, X } from "lucide-react";
+import { Archive, CalendarClock, Copy, Eye, FileText, Globe2, LayoutGrid, LayoutList, ListOrdered, Pencil, Play, Search, Trash2, X } from "lucide-react";
+import { getContentViewCountsBySlug } from "@/core/analytics/service";
 import { contentRepository } from "@/core/content/repository";
 import { formatBangkokDateTime, nextPublishSlot, PUBLISH_SLOTS } from "@/core/content/schedule-slots";
 import { isSchedulerSecretConfigured } from "@/core/content/scheduler";
@@ -12,6 +13,8 @@ import { bulkScheduleBySeriesAction, bulkUpdateContentAction, clearContentSchedu
 const sortLabels: Record<AdminContentSort, string> = {
   updated_desc: "อัปเดตล่าสุด (ใหม่ → เก่า)",
   updated_asc: "อัปเดตล่าสุด (เก่า → ใหม่)",
+  views_desc: "ยอดวิว (มาก → น้อย)",
+  views_asc: "ยอดวิว (น้อย → มาก)",
   title_asc: "หัวข้อ: น้อย → มาก",
   title_desc: "หัวข้อ: มาก → น้อย",
   scheduled_asc: "เวลาตั้งเผยแพร่ (เร็วสุดก่อน)",
@@ -37,7 +40,15 @@ const resultMessages: Record<string, { tone: "success" | "error"; text: string }
 };
 
 export default async function AdminContentPage({ searchParams }: { searchParams: Promise<{ result?: string; count?: string; published?: string; q?: string; status?: string; visibility?: string; view?: string; sort?: string }> }) {
-  const [contents, query] = await Promise.all([contentRepository.listAll(), searchParams]);
+  const [rawContents, viewCountsBySlug, query] = await Promise.all([
+    contentRepository.listAll(),
+    getContentViewCountsBySlug(),
+    searchParams,
+  ]);
+  const contents = rawContents.map((item) => ({
+    ...item,
+    views: viewCountsBySlug.get(item.slug) ?? 0,
+  }));
   const baseMessage = query.result ? resultMessages[query.result] : undefined;
   const message = baseMessage
     ? query.result === "bulk_scheduled" && query.count
@@ -88,8 +99,10 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
   }
 
   const titleDirection = sort === "title_asc" ? "ascending" : sort === "title_desc" ? "descending" : undefined;
+  const viewsDirection = sort === "views_asc" ? "ascending" : sort === "views_desc" ? "descending" : undefined;
   const updatedDirection = sort === "updated_asc" ? "ascending" : sort === "updated_desc" ? "descending" : undefined;
   const nextTitleSort = sort === "title_asc" ? "title_desc" : "title_asc";
+  const nextViewsSort = sort === "views_desc" ? "views_asc" : "views_desc";
   const nextUpdatedSort = sort === "updated_desc" ? "updated_asc" : "updated_desc";
 
   return <main className="admin-content">
@@ -156,7 +169,10 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
           <span className="admin-meta-chip">{content.type}</span>
           <span className="admin-meta-chip">{content.category.name}</span>
           {content.series && <span className="admin-meta-chip series">{content.series.name} #{content.series.position}</span>}
-          <span className="admin-meta-date">{content.updatedAt}</span>
+          <span className={`admin-meta-views${content.views === 0 ? " zero" : ""}`} title="ยอดวิวทั้งหมด">
+            <Eye size={12} aria-hidden="true" /> {content.views.toLocaleString()}
+          </span>
+          <time className="admin-meta-date" dateTime={content.updatedAt}>{content.updatedAt}</time>
         </div>
         <footer className="admin-content-card-actions">
           <Link className="icon-button" href={`/admin/content/${content.id}/edit` as Route} aria-label="แก้ไข" title="แก้ไข"><Pencil size={14} /></Link>
@@ -173,19 +189,24 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
     })}{!filtered.length && <div className="empty-state" style={{ gridColumn: "1 / -1" }}><Search size={28} /><h3>ไม่พบเนื้อหาที่ตรงกับตัวกรอง</h3><p>ลองเปลี่ยนคำค้น สถานะ หรือ Visibility</p></div>}</div>
 
     : <>
-    <div className="admin-table-wrap" role="region" aria-labelledby="admin-content-table-caption" tabIndex={0}><table className="admin-table"><caption id="admin-content-table-caption" className="sr-only">รายการเนื้อหาทั้งหมด</caption><thead><tr><th scope="col" style={{ width: 32 }}><span className="sr-only">เลือก</span></th><AdminSortHeader label="ชื่อ" direction={titleDirection} nextHref={contentUrl({ sort: nextTitleSort })} /><th scope="col">ประเภท</th><th scope="col">สถานะ</th><th scope="col">Visibility</th><th scope="col">หมวดหมู่</th><AdminSortHeader label="อัปเดต" direction={updatedDirection} nextHref={contentUrl({ sort: nextUpdatedSort })} /><th scope="col">จัดการ</th></tr></thead><tbody>{filtered.map((content) => {
+    <div className="admin-table-wrap" role="region" aria-labelledby="admin-content-table-caption" tabIndex={0}><table className="admin-table"><caption id="admin-content-table-caption" className="sr-only">รายการเนื้อหาทั้งหมด</caption><thead><tr><th scope="col" className="col-check"><span className="sr-only">เลือก</span></th><AdminSortHeader label="ชื่อ" direction={titleDirection} nextHref={contentUrl({ sort: nextTitleSort })} className="col-title" /><th scope="col" className="col-type">ประเภท</th><th scope="col" className="col-status">สถานะ</th><th scope="col" className="col-visibility">Visibility</th><th scope="col" className="col-category">หมวดหมู่</th><AdminSortHeader label="ยอดวิว" direction={viewsDirection} nextHref={contentUrl({ sort: nextViewsSort })} className="col-views" /><AdminSortHeader label="อัปเดต" direction={updatedDirection} nextHref={contentUrl({ sort: nextUpdatedSort })} className="col-date" /><th scope="col" className="col-actions">จัดการ</th></tr></thead><tbody>{filtered.map((content) => {
       const isScheduled = content.status === "scheduled";
       const isOverdue = isScheduled && Boolean(content.scheduledAt && new Date(content.scheduledAt).getTime() <= nowMs);
       const canSchedule = content.status === "draft" || content.status === "inbox" || content.status === "in_review";
       const lifecycleAction = content.status === "archived" ? "restore" : content.status === "published" ? "draft" : "publish";
       const lifecycleLabel = content.status === "archived" ? "กู้เป็น Draft" : content.status === "published" ? "กลับเป็น Draft" : "เผยแพร่";
       return <tr key={content.id}>
-      <td><input type="checkbox" name="ids" value={content.id} form="bulk-form" aria-label={`เลือก ${content.title}`} style={{ width: 16, minHeight: 16 }} /></td>
+      <td className="col-check"><input type="checkbox" name="ids" value={content.id} form="bulk-form" aria-label={`เลือก ${content.title}`} style={{ width: 16, minHeight: 16 }} /></td>
       <td className="admin-table-title"><Link href={`/admin/content/${content.id}/edit` as Route}><strong>{content.title}</strong><span>/{content.slug}{content.series ? ` · Series: ${content.series.name} #${content.series.position}` : ""}</span></Link></td>
-      <td>{content.type}</td><td><span className={`status-badge ${content.status}`}>{content.status}</span>{isScheduled && content.scheduledAt && <span className={`schedule-when${isOverdue ? " overdue" : ""}`}><CalendarClock size={12} /> {formatBangkokDateTime(content.scheduledAt)}{isOverdue ? " · เลยกำหนด" : ""}</span>}</td><td><span className={`status-badge ${content.visibility}`}>{content.visibility}</span></td><td>{content.category.name}</td><td>{content.updatedAt}</td>
-      <td><div className="table-actions">
+      <td className="admin-table-nowrap">{content.type}</td>
+      <td><div className="admin-table-status"><span className={`status-badge ${content.status}`}>{content.status}</span>{isScheduled && content.scheduledAt && <span className={`schedule-when${isOverdue ? " overdue" : ""}`}><CalendarClock size={12} /> {formatBangkokDateTime(content.scheduledAt)}{isOverdue ? " · เลยกำหนด" : ""}</span>}</div></td>
+      <td className="admin-table-nowrap"><span className={`status-badge ${content.visibility}`}>{content.visibility}</span></td>
+      <td className="admin-table-nowrap">{content.category.name}</td>
+      <td className="admin-table-views" data-value={content.views}><span className={`admin-views-pill${content.views === 0 ? " zero" : ""}`} title="ยอดวิวทั้งหมด"><Eye size={13} aria-hidden="true" /> {content.views.toLocaleString()}</span></td>
+      <td className="admin-table-date" data-value={content.updatedAt}><time dateTime={content.updatedAt}>{content.updatedAt}</time></td>
+      <td className="col-actions"><div className="table-actions">
         <Link className="icon-button" href={`/admin/content/${content.id}/edit` as Route} aria-label="แก้ไข" title="แก้ไข"><Pencil size={14} /></Link>
-        {isScheduled ? <form action={clearContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><button className="status-action-button" type="submit"><X size={14} /> ยกเลิกการตั้งเวลา</button></form> : <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value={lifecycleAction} /><button className="status-action-button" type="submit"><Globe2 size={14} /> {lifecycleLabel}</button></form>}
+        {isScheduled ? <form action={clearContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><button className="status-action-button" type="submit"><X size={14} /> ยกเลิกตั้งเวลา</button></form> : <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value={lifecycleAction} /><button className="status-action-button" type="submit"><Globe2 size={14} /> {lifecycleLabel}</button></form>}
         {canSchedule && <form className="schedule-form" action={setContentScheduleAction}><input type="hidden" name="contentId" value={content.id} /><input type="datetime-local" name="scheduledAt" required aria-label="วันและเวลาที่ต้องการเผยแพร่ (เวลาไทย)" /><button className="status-action-button" type="submit"><CalendarClock size={14} /> ตั้งเวลา</button></form>}
         {content.status !== "archived" && <form action={updateContentStatusAction}><input type="hidden" name="contentId" value={content.id} /><input type="hidden" name="action" value="archive" /><button className="icon-button" type="submit" aria-label="เก็บถาวร" title="เก็บถาวร"><Archive size={14} /></button></form>}
         <form action={duplicateContentAction}><input type="hidden" name="contentId" value={content.id} /><button className="icon-button" type="submit" aria-label="ทำสำเนา" title="ทำสำเนา"><Copy size={14} /></button></form>

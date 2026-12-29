@@ -302,3 +302,28 @@ export async function getContentPageViews(slug: string, days = 30): Promise<numb
     },
   });
 }
+
+/**
+ * Get total page view counts grouped by article slug for /knowledge/[slug] paths.
+ */
+export async function getContentViewCountsBySlug(): Promise<Map<string, number>> {
+  const rows = await prisma.pageView.groupBy({
+    by: ["path"],
+    _count: { path: true },
+    where: { path: { startsWith: "/knowledge/" } },
+  });
+
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const rawSlug = row.path.slice("/knowledge/".length);
+    let slug = rawSlug.trim();
+    try {
+      slug = decodeURIComponent(rawSlug).trim();
+    } catch {
+      // preserve raw slug if malformed percent-encoding
+    }
+    if (!slug) continue;
+    counts.set(slug, (counts.get(slug) ?? 0) + row._count.path);
+  }
+  return counts;
+}

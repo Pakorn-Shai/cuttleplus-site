@@ -3,6 +3,8 @@ const titleCollator = new Intl.Collator("th", { numeric: true, sensitivity: "bas
 export const ADMIN_CONTENT_SORTS = [
   "updated_desc",
   "updated_asc",
+  "views_desc",
+  "views_asc",
   "title_asc",
   "title_desc",
   "scheduled_asc",
@@ -26,7 +28,7 @@ export function compareTitles(a: string, b: string, direction: "asc" | "desc" = 
   return direction === "asc" ? result : -result;
 }
 
-export function sortAdminContents<T extends { title: string; updatedAt: string; scheduledAt?: string }>(
+export function sortAdminContents<T extends { title: string; updatedAt: string; scheduledAt?: string; views?: number }>(
   items: readonly T[],
   sort: AdminContentSort,
 ): T[] {
@@ -36,6 +38,10 @@ export function sortAdminContents<T extends { title: string; updatedAt: string; 
       return copy.sort((a, b) => compareTitles(a.title, b.title, "asc"));
     case "title_desc":
       return copy.sort((a, b) => compareTitles(a.title, b.title, "desc"));
+    case "views_desc":
+      return copy.sort((a, b) => (b.views ?? 0) - (a.views ?? 0) || compareTitles(a.title, b.title, "asc"));
+    case "views_asc":
+      return copy.sort((a, b) => (a.views ?? 0) - (b.views ?? 0) || compareTitles(a.title, b.title, "asc"));
     case "updated_asc":
       return copy.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || compareTitles(a.title, b.title, "asc"));
     case "scheduled_asc":

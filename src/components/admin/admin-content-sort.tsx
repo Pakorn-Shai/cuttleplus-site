@@ -20,6 +20,8 @@ export function AdminSortSelect({ currentSort }: { currentSort: AdminContentSort
     >
       <option value="updated_desc">อัปเดตล่าสุด (ใหม่ → เก่า)</option>
       <option value="updated_asc">อัปเดตล่าสุด (เก่า → ใหม่)</option>
+      <option value="views_desc">ยอดวิว (มาก → น้อย)</option>
+      <option value="views_asc">ยอดวิว (น้อย → มาก)</option>
       <option value="title_asc">หัวข้อ: น้อย → มาก (ก–ฮ / A–Z)</option>
       <option value="title_desc">หัวข้อ: มาก → น้อย (ฮ–ก / Z–A)</option>
       <option value="scheduled_asc">เวลาตั้งเผยแพร่ (เร็วสุดก่อน)</option>
@@ -31,13 +33,14 @@ interface AdminSortHeaderProps {
   label: string;
   direction?: "ascending" | "descending";
   nextHref: string;
+  className?: string;
 }
 
-export function AdminSortHeader({ label, direction, nextHref }: AdminSortHeaderProps) {
+export function AdminSortHeader({ label, direction, nextHref, className }: AdminSortHeaderProps) {
   const router = useRouter();
 
   return (
-    <th scope="col" aria-sort={direction}>
+    <th scope="col" aria-sort={direction} className={className}>
       <button
         type="button"
         className="admin-sort-btn"
