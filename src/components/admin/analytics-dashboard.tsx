@@ -2,9 +2,19 @@
 
 import { useEffect, useState } from "react";
 
+interface TopArticleView {
+  path: string;
+  slug: string;
+  title: string;
+  views: number;
+}
+
 interface PageViewSummary {
+  days: number;
   totalViews: number;
+  articleViews: number;
   todayViews: number;
+  topArticles: TopArticleView[];
   topPaths: { path: string; views: number }[];
   viewsByDay: { date: string; views: number }[];
   topReferrers: { referrer: string; views: number }[];
@@ -13,30 +23,39 @@ interface PageViewSummary {
 export function AnalyticsDashboard() {
   const [data, setData] = useState<PageViewSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [days, setDays] = useState(30);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/admin/analytics?days=${days}`)
+    fetch(`/api/admin/analytics?days=${days}`, { cache: "no-store" })
       .then((res) => {
         if (!res.ok) throw new Error("Failed to load");
         return res.json();
       })
-      .then((json) => {
+      .then((json: PageViewSummary) => {
         if (!cancelled) {
           setData(json);
+          setError(null);
           setLoading(false);
+          setRefreshing(false);
         }
       })
-      .catch((err) => {
+      .catch((err: Error) => {
         if (!cancelled) {
           setError(err.message);
           setLoading(false);
+          setRefreshing(false);
         }
       });
     return () => { cancelled = true; };
   }, [days]);
+
+  function handleDaysChange(nextDays: number) {
+    setRefreshing(true);
+    setDays(nextDays);
+  }
 
   if (loading) {
     return (
@@ -58,15 +77,17 @@ export function AnalyticsDashboard() {
 
   const maxDailyViews = Math.max(1, ...data.viewsByDay.map((d) => d.views));
   const labelStep = Math.max(1, Math.ceil(data.viewsByDay.length / 10));
+  const periodLabel = days === 365 ? "1 ปีล่าสุด" : `${days} วันล่าสุด`;
 
   return (
-    <div className="analytics-dashboard">
+    <div className="analytics-dashboard" style={{ opacity: refreshing ? 0.65 : 1, transition: "opacity 150ms ease" }}>
       <div className="analytics-header">
         <h2>📊 Analytics</h2>
         <select
           value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
+          onChange={(e) => handleDaysChange(Number(e.target.value))}
           className="analytics-days-select"
+          aria-label="เลือกช่วงเวลา"
         >
           <option value={7}>7 วันล่าสุด</option>
           <option value={30}>30 วันล่าสุด</option>
@@ -78,17 +99,21 @@ export function AnalyticsDashboard() {
       <div className="analytics-cards">
         <div className="analytics-card">
           <span className="analytics-card-value">{data.totalViews.toLocaleString()}</span>
-          <span className="analytics-card-label">Page Views ทั้งหมด</span>
+          <span className="analytics-card-label">เข้าหน้าเว็บทั้งหมด ({periodLabel})</span>
+        </div>
+        <div className="analytics-card">
+          <span className="analytics-card-value">{data.articleViews.toLocaleString()}</span>
+          <span className="analytics-card-label">เปิดอ่านบทความ ({periodLabel})</span>
         </div>
         <div className="analytics-card">
           <span className="analytics-card-value">{data.todayViews.toLocaleString()}</span>
-          <span className="analytics-card-label">วันนี้</span>
+          <span className="analytics-card-label">วันนี้ (เวลาไทย)</span>
         </div>
       </div>
 
       {data.viewsByDay.length > 0 && (
         <div className="analytics-section">
-          <h3>Views รายวัน</h3>
+          <h3>Views รายวัน ({periodLabel})</h3>
           <div className="analytics-bar-chart">
             {data.viewsByDay.map((day, index) => (
               <div key={day.date} className="analytics-bar-item" title={`${day.date}: ${day.views} views`}>
@@ -98,7 +123,7 @@ export function AnalyticsDashboard() {
                 />
                 <span className="analytics-bar-label">
                   {index % labelStep === 0
-                    ? new Date(day.date).toLocaleDateString("th-TH", { day: "numeric", month: "short" })
+                    ? new Date(`${day.date}T00:00:00+07:00`).toLocaleDateString("th-TH", { day: "numeric", month: "short", timeZone: "Asia/Bangkok" })
                     : ""}
                 </span>
               </div>
@@ -107,9 +132,27 @@ export function AnalyticsDashboard() {
         </div>
       )}
 
+      <div className="analytics-section">
+        <h3>บทความที่มีคนอ่านมากที่สุด ({periodLabel})</h3>
+        {data.topArticles.length === 0 ? (
+          <p className="analytics-empty">ยังไม่มีข้อมูลการอ่านบทความในช่วงเวลานี้</p>
+        ) : (
+          <ul className="analytics-list">
+            {data.topArticles.slice(0, 12).map((article) => (
+              <li key={article.path} className="analytics-list-item">
+                <a href={article.path} target="_blank" rel="noopener noreferrer" className="analytics-path" title={article.title}>
+                  {article.title}
+                </a>
+                <span className="analytics-count">{article.views.toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       <div className="analytics-grid">
         <div className="analytics-section">
-          <h3>หน้าที่มีคนดูมากที่สุด</h3>
+          <h3>หน้าเว็บที่มีคนดูมากที่สุด ({periodLabel})</h3>
           {data.topPaths.length === 0 ? (
             <p className="analytics-empty">ยังไม่มีข้อมูล</p>
           ) : (
@@ -127,9 +170,9 @@ export function AnalyticsDashboard() {
         </div>
 
         <div className="analytics-section">
-          <h3>แหล่งที่มา</h3>
+          <h3>แหล่งที่มาภายนอก ({periodLabel})</h3>
           {data.topReferrers.length === 0 ? (
-            <p className="analytics-empty">ยังไม่มีข้อมูล</p>
+            <p className="analytics-empty">ยังไม่มีข้อมูลแหล่งที่มาภายนอก</p>
           ) : (
             <ul className="analytics-list">
               {data.topReferrers.map((item) => (
@@ -144,7 +187,7 @@ export function AnalyticsDashboard() {
       </div>
 
       <p className="analytics-privacy-note">
-        🔒 ระบบเก็บเฉพาะ path และ referrer domain — ไม่เก็บ IP, user agent หรือข้อมูลส่วนบุคคล
+        🔒 นับสูงสุด 1 ครั้งต่อหน้าในรอบ 60 นาที (กันนับซ้ำจากการคลิกไปมา/รีเฟรช แต่กลับมาอ่านรอบถัดไปในวันเดียวกันยังนับปกติ) · กรอง Bot และ Self-referral · ไม่เก็บ IP หรือข้อมูลส่วนบุคคล
       </p>
     </div>
   );
