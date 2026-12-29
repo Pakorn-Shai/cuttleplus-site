@@ -404,7 +404,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .analytics-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .analytics-header h2 { margin: 0; font-size: 1rem; letter-spacing: -.02em; }
 .analytics-days-select { min-height: 36px; padding: 0 10px; border: 1px solid #dedfe4; border-radius: 8px; background: #fff; color: #262733; font-size: .75rem; }
-.analytics-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.analytics-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .analytics-card { display: grid; gap: 5px; padding: 16px 18px; border: 1px solid #e4e5e9; border-radius: 12px; background: #fafafb; }
 .analytics-card-value { font-size: 1.7rem; font-weight: 800; letter-spacing: -.03em; color: #5548d9; }
 .analytics-card-label { color: #858692; font-size: .72rem; }
