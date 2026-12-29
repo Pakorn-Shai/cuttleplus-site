@@ -44,7 +44,20 @@ const contentInclude = {
   category: true,
   coverMedia: true,
   seriesItems: {
-    include: { series: { select: { name: true, slug: true, visibility: true } } },
+    include: {
+      series: {
+        select: {
+          name: true,
+          slug: true,
+          visibility: true,
+          items: {
+            where: { content: { deletedAt: null } },
+            select: { contentId: true },
+            orderBy: { position: "asc" },
+          },
+        },
+      },
+    },
     orderBy: { position: "asc" },
   },
   tags: { include: { tag: true } },
@@ -454,6 +467,9 @@ function generateSnippet(text: string, tokens: string[]): string {
 function mapContent(content: ContentRecord): KnowledgeContent {
   const artifacts = buildContentArtifacts(parseStoredDocument(content.contentJson).readerBlocks);
   const publicSeriesItem = content.seriesItems.find((item) => item.series.visibility === "PUBLIC") ?? content.seriesItems[0];
+  const seriesOrderIndex = publicSeriesItem
+    ? publicSeriesItem.series.items.findIndex((item) => item.contentId === content.id)
+    : -1;
   return {
     id: content.id,
     title: content.title,
@@ -477,7 +493,7 @@ function mapContent(content: ContentRecord): KnowledgeContent {
     series: publicSeriesItem ? {
       name: publicSeriesItem.series.name,
       slug: publicSeriesItem.series.slug,
-      position: publicSeriesItem.position + 1,
+      position: seriesOrderIndex >= 0 ? seriesOrderIndex + 1 : publicSeriesItem.position + 1,
     } : undefined,
     tags: content.tags.map(({ tag }) => tag.name),
     readingTime: content.readingTime,

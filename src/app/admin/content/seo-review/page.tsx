@@ -49,20 +49,39 @@ function analyzeSEO(content: KnowledgeContent): { issues: string[]; warnings: st
 
   // --- Word count ---
   const wordCount = content.blocks.reduce((acc, block) => {
-    if ("text" in block && typeof block.text === "string") return acc + block.text.split(/\s+/).filter(Boolean).length;
-    if ("content" in block && typeof block.content === "string") return acc + block.content.split(/\s+/).filter(Boolean).length;
-    if ("code" in block && typeof block.code === "string") return acc + block.code.split(/\s+/).filter(Boolean).length;
+    let sum = acc;
+    if ("title" in block && typeof block.title === "string") sum += block.title.split(/\s+/).filter(Boolean).length;
+    if ("text" in block && typeof block.text === "string") sum += block.text.split(/\s+/).filter(Boolean).length;
+    if ("content" in block && typeof block.content === "string") sum += block.content.split(/\s+/).filter(Boolean).length;
+    if ("code" in block && typeof block.code === "string") sum += block.code.split(/\s+/).filter(Boolean).length;
+    if ("query" in block && typeof block.query === "string") sum += block.query.split(/\s+/).filter(Boolean).length;
+    if ("explanation" in block && typeof block.explanation === "string") sum += block.explanation.split(/\s+/).filter(Boolean).length;
+    if ("beforeText" in block && typeof block.beforeText === "string") sum += block.beforeText.split(/\s+/).filter(Boolean).length;
+    if ("afterText" in block && typeof block.afterText === "string") sum += block.afterText.split(/\s+/).filter(Boolean).length;
+    if ("headers" in block && Array.isArray(block.headers)) {
+      sum += block.headers.reduce((s: number, cell: unknown) => s + String(cell).split(/\s+/).filter(Boolean).length, 0);
+    }
+    if ("rows" in block && Array.isArray(block.rows)) {
+      for (const row of block.rows) {
+        if (Array.isArray(row)) sum += row.reduce((s: number, cell: unknown) => s + String(cell).split(/\s+/).filter(Boolean).length, 0);
+      }
+    }
     if ("items" in block && Array.isArray(block.items)) {
-      return acc + block.items.reduce((sum: number, item: unknown) => {
-        if (typeof item === "string") return sum + item.split(/\s+/).filter(Boolean).length;
-        if (typeof item === "object" && item !== null && "step" in item && typeof (item as { step: string }).step === "string") return sum + (item as { step: string }).step.split(/\s+/).filter(Boolean).length;
-        if (typeof item === "object" && item !== null && "question" in item && typeof (item as { question: string }).question === "string") return sum + (item as { question: string }).question.split(/\s+/).filter(Boolean).length + ((item as { answer?: string }).answer?.split(/\s+/)?.filter(Boolean).length ?? 0);
-        return sum;
+      sum += block.items.reduce((s: number, item: unknown) => {
+        if (typeof item === "string") return s + item.split(/\s+/).filter(Boolean).length;
+        if (typeof item === "object" && item !== null && "step" in item && typeof (item as { step: string }).step === "string") {
+          const stepObj = item as { step: string; detail?: string };
+          return s + stepObj.step.split(/\s+/).filter(Boolean).length + (stepObj.detail?.split(/\s+/).filter(Boolean).length ?? 0);
+        }
+        if (typeof item === "object" && item !== null && "question" in item && typeof (item as { question: string }).question === "string") {
+          return s + (item as { question: string }).question.split(/\s+/).filter(Boolean).length + ((item as { answer?: string }).answer?.split(/\s+/)?.filter(Boolean).length ?? 0);
+        }
+        return s;
       }, 0);
     }
-    if ("expression" in block && typeof block.expression === "string") return acc + block.expression.split(/\s+/).filter(Boolean).length;
-    if ("term" in block && typeof block.term === "string") return acc + block.term.split(/\s+/).filter(Boolean).length + (("text" in block && typeof block.text === "string") ? block.text.split(/\s+/).filter(Boolean).length : 0);
-    return acc;
+    if ("expression" in block && typeof block.expression === "string") sum += block.expression.split(/\s+/).filter(Boolean).length;
+    if ("term" in block && typeof block.term === "string") sum += block.term.split(/\s+/).filter(Boolean).length;
+    return sum;
   }, 0);
   if (wordCount < 100) issues.push(`เนื้อหาสั้นเกินไป (${wordCount} คำ) — แนะนำ ≥300 คำสำหรับ SEO`);
   else if (wordCount < 300) warnings.push(`เนื้อหาค่อนข้างสั้น (${wordCount} คำ) — แนะนำ ≥300 คำสำหรับ SEO`);
@@ -88,7 +107,7 @@ function analyzeSEO(content: KnowledgeContent): { issues: string[]; warnings: st
   if (imagesWithoutAlt.length > 0) {
     issues.push(`${imagesWithoutAlt.length} รูปภาพไม่มี alt text — เพิ่มคำอธิบายสำหรับ SEO และ accessibility`);
   }
-  if (imageBlocks.length === 0 && wordCount > 200) {
+  if (imageBlocks.length === 0 && !content.coverImage && !content.ogImageUrl && wordCount > 200) {
     warnings.push("ไม่มีรูปภาพ — เพิ่มรูปภาพเพื่อเพิ่มความน่าสนใจและ Open Graph");
   }
 
