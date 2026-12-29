@@ -19,9 +19,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const content = await contentRepository.findPublicBySlug((await params).slug);
   if (!content) return { title: "ไม่พบบทความ" };
   const settings = await getSiteSettings();
-  const metaTitle = content.seoTitle || `${content.title} — ${settings.siteName}`;
+  const metaTitle = content.seoTitle || content.title;
   const metaDescription = content.seoDescription || content.excerpt;
-  const ogImg = content.ogImageUrl || content.coverImage || settings.ogImageUrl;
+  const fallbackOg = `/api/og?title=${encodeURIComponent(metaTitle)}&category=${encodeURIComponent(content.category.name)}`;
+  const ogImg = content.ogImageUrl || content.coverImage || settings.ogImageUrl || fallbackOg;
   return {
     title: metaTitle,
     description: metaDescription,
@@ -29,19 +30,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     robots: content.visibility === "unlisted" ? { index: false, follow: false } : undefined,
     openGraph: {
       type: "article",
-      title: content.seoTitle || content.title,
+      url: `/knowledge/${content.slug}`,
+      title: metaTitle,
       description: metaDescription,
       publishedTime: content.publishedAt,
       modifiedTime: content.updatedAt,
       siteName: settings.siteName,
-      ...(ogImg ? { images: [{ url: ogImg, width: 1200, height: 630, alt: content.coverAlt || content.title }] } : {}),
+      section: content.category.name,
+      images: [{ url: ogImg, width: 1200, height: 630, alt: content.coverAlt || content.title }],
       tags: content.tags,
     },
     twitter: {
       card: "summary_large_image",
-      title: content.seoTitle || content.title,
+      title: metaTitle,
       description: metaDescription,
-      ...(ogImg ? { images: [ogImg] } : {}),
+      images: [ogImg],
     },
   };
 }
@@ -63,16 +66,23 @@ export default async function ArticlePage({ params }: Props) {
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
   const articleUrl = `${siteUrl}/knowledge/${content.slug}`;
   const wordCount = content.blocks.reduce((acc, block) => {
-    if ("text" in block && typeof block.text === "string") return acc + block.text.split(/\s+/).length;
-    if ("code" in block && typeof block.code === "string") return acc + block.code.split(/\s+/).length;
+    if ("text" in block && typeof block.text === "string") return acc + block.text.split(/\s+/).filter(Boolean).length;
+    if ("code" in block && typeof block.code === "string") return acc + block.code.split(/\s+/).filter(Boolean).length;
+    if ("query" in block && typeof block.query === "string") return acc + block.query.split(/\s+/).filter(Boolean).length;
+    if ("rows" in block && Array.isArray(block.rows)) {
+      const cells = block.rows.flatMap((row) => (Array.isArray(row) ? row : []));
+      return acc + cells.reduce((sum, cell) => sum + String(cell).split(/\s+/).filter(Boolean).length, 0);
+    }
     return acc;
   }, 0);
   // Check for FAQ blocks to add FAQPage structured data
   const faqBlocks = content.blocks.filter((block) => block.type === "faq" && "items" in block && Array.isArray(block.items));
   const hasFaq = faqBlocks.length > 0;
-  const imageForLd = content.ogImageUrl || content.coverImage || settings.ogImageUrl;
+  const fallbackOg = `/api/og?title=${encodeURIComponent(content.seoTitle || content.title)}&category=${encodeURIComponent(content.category.name)}`;
+  const rawImageForLd = content.ogImageUrl || content.coverImage || settings.ogImageUrl || fallbackOg;
+  const imageForLd = rawImageForLd.startsWith("/") && siteUrl ? `${siteUrl}${rawImageForLd}` : rawImageForLd;
   const structuredData: Record<string, unknown>[] = [
-    { "@context": "https://schema.org", "@type": content.type === "Tutorial" ? "TechArticle" : "Article", headline: content.seoTitle || content.title, description: content.seoDescription || content.excerpt, image: imageForLd || undefined, url: articleUrl, datePublished: content.publishedAt, dateModified: content.updatedAt, wordCount, keywords: content.tags.length ? content.tags.join(", ") : undefined, author: { "@type": "Person", name: settings.siteName, url: siteUrl || undefined }, publisher: { "@type": "Organization", name: settings.siteName, url: siteUrl || undefined }, mainEntityOfPage: { "@type": "WebPage", "@id": articleUrl } },
+    { "@context": "https://schema.org", "@type": content.type === "Tutorial" ? "TechArticle" : "Article", headline: content.seoTitle || content.title, description: content.seoDescription || content.excerpt, inLanguage: "th", articleSection: content.category.name, image: imageForLd || undefined, url: articleUrl, datePublished: content.publishedAt, dateModified: content.updatedAt, wordCount, keywords: content.tags.length ? content.tags.join(", ") : undefined, author: { "@type": "Person", name: settings.siteName, url: siteUrl || undefined }, publisher: { "@type": "Organization", name: settings.siteName, url: siteUrl || undefined }, mainEntityOfPage: { "@type": "WebPage", "@id": articleUrl } },
     { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
       { "@type": "ListItem", position: 1, name: "หน้าแรก", item: `${siteUrl}/` },
       { "@type": "ListItem", position: 2, name: "Knowledge Base", item: `${siteUrl}/knowledge` },

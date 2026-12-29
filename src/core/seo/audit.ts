@@ -65,12 +65,12 @@ export async function runSeoAudit(): Promise<SeoAuditResult> {
     if (!content.excerpt || content.excerpt.length < 20) {
       issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "high", category: "Meta Description", message: "ไม่มี excerpt หรือสั้นเกินไป (น้อยกว่า 20 ตัวอักษร)" });
     } else if (content.excerpt.length > 300) {
-      issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "low", category: "Meta Description", message: "Excerpt ยาวเกินไป (มากกว่า 300 ตัวอักษร) อาจถูกตัดใน搜索结果" });
+      issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "low", category: "Meta Description", message: "Excerpt ยาวเกินไป (มากกว่า 300 ตัวอักษร) อาจถูกตัดในผลการค้นหา" });
     }
 
     // Check heading structure
     const headings = blocks.filter((b) => b.type === "heading");
-    if (headings.length === 0 && blocks.length > 3) {
+    if (headings.length === 0 && blocks.length >= 2 && content.contentType !== "QUICK_NOTE") {
       issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "medium", category: "Heading Structure", message: "ไม่มี heading ในเนื้อหา — เพิ่ม h2/h3 เพื่อจัดโครงสร้าง" });
     }
 

@@ -219,12 +219,48 @@ export function readerBlocksToEditorBlocks(blocks: ContentBlock[]): unknown[] {
       const toRow = (cells: string[], r: number) => ({ id: `${block.id}-r${r}`, type: "tableRow", props: {}, children: cells.map((cell, c) => toCell(cell, r, c)) });
       return [{ id: block.id, type: "tableBlock", props: {}, children: [toRow(block.headers, 0), ...block.rows.map((row, i) => toRow(row, i + 1))] }];
     }
+    if (block.type === "query-example") {
+      const blocksOut: unknown[] = [
+        { id: `${block.id}-title`, type: "heading", props: { level: 3 }, content: [{ type: "text", text: block.title, styles: {} }], children: [] },
+        { id: block.id, type: "codeBlock", props: { language: block.dialect === "mongodb" ? "javascript" : "sql" }, content: [{ type: "text", text: block.query, styles: {} }], children: [] },
+      ];
+      if (block.explanation) {
+        blocksOut.push({ id: `${block.id}-exp`, type: "paragraph", content: [{ type: "text", text: block.explanation, styles: {} }], children: [] });
+      }
+      return blocksOut;
+    }
+    if (block.type === "faq") {
+      return block.items.map((item, index) => ({
+        id: `${block.id}-${index}`,
+        type: "toggleBlock",
+        props: { title: item.question, open: false },
+        content: [{ type: "text", text: item.answer, styles: {} }],
+        children: [],
+      }));
+    }
+    if (block.type === "steps") {
+      return block.items.map((item, index) => ({
+        id: `${block.id}-${index}`,
+        type: "numberedListItem",
+        content: [{ type: "text", text: item.detail ? `${item.step} — ${item.detail}` : item.step, styles: {} }],
+        children: [],
+      }));
+    }
+    if (block.type === "takeaways" || block.type === "mistakes" || block.type === "limitations") {
+      return block.items.map((item, index) => ({
+        id: `${block.id}-${index}`,
+        type: "bulletListItem",
+        content: [{ type: "text", text: item, styles: {} }],
+        children: [],
+      }));
+    }
     // Fallback for unknown block types: extract text-like content
     const fallbackText = "text" in block && typeof block.text === "string" ? block.text
-      : "items" in block && Array.isArray(block.items) ? block.items.map((item: unknown) => typeof item === "string" ? item : (item as { step?: string })?.step ?? "").join(" ")
+      : "items" in block && Array.isArray(block.items) ? block.items.map((item: unknown) => typeof item === "string" ? item : (item as { step?: string; question?: string })?.step ?? (item as { question?: string })?.question ?? "").filter(Boolean).join(" ")
       : "code" in block && typeof block.code === "string" ? block.code
+      : "query" in block && typeof block.query === "string" ? block.query
       : "expression" in block && typeof block.expression === "string" ? block.expression
       : "";
-    return [{ id: block.id, type: "paragraph", content: [{ type: "text", text: fallbackText, styles: {} }], children: [] }];
+    return fallbackText ? [{ id: block.id, type: "paragraph", content: [{ type: "text", text: fallbackText, styles: {} }], children: [] }] : [];
   });
 }
