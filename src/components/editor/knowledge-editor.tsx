@@ -12,7 +12,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { EditorContentType, EditorDraft, EditorTaxonomyOptions, LearningBlock } from "@/core/content/editor-service";
-import { learningBlocksFromEditorBlocks } from "@/core/content/document";
+import { learningBlocksFromEditorBlocks, sanitizeEditorBlocks } from "@/core/content/document";
 import { knowledgeEditorBlockSpecs } from "./learning-block-specs";
 
 const editorSchema = BlockNoteSchema.create({ blockSpecs: knowledgeEditorBlockSpecs });
@@ -41,7 +41,10 @@ const initialContent = [
 
 export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: EditorDraft; taxonomy: EditorTaxonomyOptions }) {
   const router = useRouter();
-  const editor = useCreateBlockNote({ schema: editorSchema, initialContent: ((initialDraft?.editorBlocks as PartialBlock[]) ?? initialContent) as never });
+  const safeInitialContent = initialDraft?.editorBlocks?.length
+    ? (sanitizeEditorBlocks(initialDraft.editorBlocks) as PartialBlock[])
+    : initialContent;
+  const editor = useCreateBlockNote({ schema: editorSchema, initialContent: safeInitialContent as never });
   const [status, setStatus] = useState<"unsaved" | "saved" | "saving" | "error">(initialDraft ? "saved" : "unsaved");
   const [errorMessage, setErrorMessage] = useState("");
   const [contentId, setContentId] = useState(initialDraft?.id);

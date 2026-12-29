@@ -64,7 +64,7 @@ const contentInclude = {
   },
   tags: { include: { tag: true } },
   sources: true,
-  outgoingRelations: { include: { targetContent: { select: { id: true, title: true, slug: true } } } },
+  outgoingRelations: { include: { targetContent: { select: { id: true, title: true, slug: true, status: true, visibility: true, deletedAt: true } } } },
 } satisfies Prisma.ContentInclude;
 
 const publicContentWhere = {
@@ -82,7 +82,7 @@ class PrismaContentRepository implements ContentRepository {
       include: contentInclude,
       orderBy: [{ publishedAt: "desc" }, { updatedAt: "desc" }],
     });
-    return contents.map(mapContent);
+    return contents.map((item) => mapContent(item));
   }
 
   async listPublishedRoutes() {
@@ -94,12 +94,12 @@ class PrismaContentRepository implements ContentRepository {
 
   async listAll() {
     const contents = await prisma.content.findMany({ where: { deletedAt: null }, include: contentInclude, orderBy: { updatedAt: "desc" } });
-    return contents.map(mapContent);
+    return contents.map((item) => mapContent(item, { includeUnpublishedRelations: true }));
   }
 
   async findById(id: string) {
     const content = await prisma.content.findFirst({ where: { id, deletedAt: null }, include: contentInclude });
-    return content ? mapContent(content) : null;
+    return content ? mapContent(content, { includeUnpublishedRelations: true }) : null;
   }
 
   async findPublicBySlug(slug: string) {
@@ -281,7 +281,7 @@ class PrismaContentRepository implements ContentRepository {
       include: contentInclude,
       orderBy: [{ publishedAt: "desc" }, { updatedAt: "desc" }],
     });
-    return contents.map(mapContent);
+    return contents.map((item) => mapContent(item));
   }
 
   async listPublicSeries() {
@@ -484,7 +484,7 @@ function generateSnippet(text: string, tokens: string[]): string {
   return text.slice(0, 120);
 }
 
-function mapContent(content: ContentRecord): KnowledgeContent {
+function mapContent(content: ContentRecord, options?: { includeUnpublishedRelations?: boolean }): KnowledgeContent {
   const artifacts = buildContentArtifacts(parseStoredDocument(content.contentJson).readerBlocks);
   const publicSeriesItem = content.seriesItems.find((item) => item.series.visibility === "PUBLIC") ?? content.seriesItems[0];
   const seriesOrderIndex = publicSeriesItem
@@ -524,7 +524,7 @@ function mapContent(content: ContentRecord): KnowledgeContent {
     blocks: artifacts.blocks,
     headings: artifacts.headings,
     sources: mapSources(content.sources ?? []),
-    relatedContent: mapRelations(content.outgoingRelations ?? []),
+    relatedContent: mapRelations(content.outgoingRelations ?? [], options?.includeUnpublishedRelations ?? false),
   };
 }
 
@@ -574,13 +574,18 @@ function mapSources(sources: { id: string; url: string; title: string | null; au
   }));
 }
 
-function mapRelations(relations: { relationType: string; targetContent: { id: string; title: string; slug: string } }[]): RelatedContentSummary[] {
-  return relations.map((r) => ({
-    id: r.targetContent.id,
-    title: r.targetContent.title,
-    slug: r.targetContent.slug,
-    relationType: r.relationType.toLowerCase(),
-  }));
+function mapRelations(
+  relations: { relationType: string; targetContent: { id: string; title: string; slug: string; status: string; visibility: string; deletedAt: Date | null } }[],
+  includeUnpublished: boolean,
+): RelatedContentSummary[] {
+  return relations
+    .filter((r) => includeUnpublished || (r.targetContent.status === "PUBLISHED" && r.targetContent.visibility === "PUBLIC" && !r.targetContent.deletedAt))
+    .map((r) => ({
+      id: r.targetContent.id,
+      title: r.targetContent.title,
+      slug: r.targetContent.slug,
+      relationType: r.relationType.toLowerCase(),
+    }));
 }
 
 export const contentRepository: ContentRepository = new PrismaContentRepository();
