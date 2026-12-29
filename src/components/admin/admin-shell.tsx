@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Archive, BookOpen, Bot, Boxes, Briefcase, FileText, FolderTree, GraduationCap, Image, Inbox, LayoutDashboard, ListOrdered, LogOut, Palette, Search, Settings, Shield, Sparkles, Tags } from "lucide-react";
+import { Archive, BookOpen, Bot, Boxes, Briefcase, FileText, FolderTree, GraduationCap, Image, Inbox, LayoutDashboard, ListOrdered, LogOut, Palette, Settings, Shield, Sparkles, Tags } from "lucide-react";
 import type { Route } from "next";
 import { logoutAction } from "@/app/login/actions";
 import { AdminMobileNav } from "./admin-mobile-nav";
@@ -43,6 +43,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </nav>
       <div className="admin-user"><div className="avatar">IH</div><div><strong>Ideorin Owner</strong><span>Owner</span></div><form action={logoutAction}><button className="icon-button" aria-label="ออกจากระบบ"><LogOut size={14} /></button></form></div>
     </aside>
-    <section className="admin-main"><header className="admin-topbar"><div className="admin-top-title"><AdminMobileNav /><h1>Ideorin Hub Studio</h1></div><div className="admin-top-actions"><Link className="icon-button" href="/admin/content" aria-label="ค้นหาเนื้อหา"><Search size={16} /></Link><Link className="primary-button" href="/admin/content/new">+ สร้างบทความ</Link></div></header>{children}</section>
+    <section className="admin-main"><header className="admin-topbar"><div className="admin-top-title"><AdminMobileNav /><h1>Ideorin Hub Studio</h1></div></header>{children}</section>
   </div>;
 }
