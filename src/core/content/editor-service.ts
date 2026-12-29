@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { buildContentArtifacts, createStoredDocument, editorBlocksToReaderBlocks, mergeLearningBlocksIntoEditorBlocks, parseStoredDocument, readerBlocksToEditorBlocks } from "./document";
+import { buildContentArtifacts, createStoredDocument, editorBlocksToReaderBlocks, mergeLearningBlocksIntoEditorBlocks, parseStoredDocument, readerBlocksToEditorBlocks, sanitizeEditorBlocks } from "./document";
 import { createSlug } from "./slug";
 import type { ContentBlock } from "./types";
 import type { LearningBlock } from "./learning-blocks";
@@ -130,7 +130,14 @@ export async function getEditorDraft(id: string): Promise<EditorDraft | null> {
     visibility: content.visibility.toLowerCase() as EditorDraft["visibility"],
     contentType: content.contentType,
     contentStatus: content.status.toLowerCase(),
-    editorBlocks: mergeLearningBlocksIntoEditorBlocks(document.editorBlocks?.length ? document.editorBlocks : readerBlocksToEditorBlocks(document.readerBlocks.filter((block) => !isLearningBlock(block))), document.readerBlocks),
+    editorBlocks: sanitizeEditorBlocks(
+      mergeLearningBlocksIntoEditorBlocks(
+        document.editorBlocks?.length
+          ? document.editorBlocks
+          : readerBlocksToEditorBlocks(document.readerBlocks.filter((block) => !isLearningBlock(block))),
+        document.readerBlocks,
+      ),
+    ),
     learningBlocks: document.readerBlocks.filter(isLearningBlock),
   };
 }

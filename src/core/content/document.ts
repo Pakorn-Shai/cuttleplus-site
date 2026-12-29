@@ -46,7 +46,69 @@ export function parseStoredDocument(value: unknown): StoredContentDocument {
 }
 
 type EditorInline = { type?: string; text?: string };
-type EditorBlock = { id?: string; type?: string; props?: Record<string, unknown>; content?: EditorInline[] | string; children?: EditorBlock[] };
+type EditorTableCell = string | EditorInline[] | { type?: string; content?: EditorInline[] | string };
+type EditorTableContent = { type: "tableContent"; headerRows?: number; headerCols?: number; columnWidths?: (number | undefined)[]; rows: { cells: EditorTableCell[] }[] };
+type EditorBlock = { id?: string; type?: string; props?: Record<string, unknown>; content?: EditorInline[] | EditorTableContent | string; children?: EditorBlock[] };
+
+const VALID_EDITOR_BLOCK_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "bulletListItem",
+  "numberedListItem",
+  "checkListItem",
+  "toggleListItem",
+  "codeBlock",
+  "table",
+  "divider",
+  "file",
+  "audio",
+  "video",
+  "executableCode",
+  "formulaExample",
+  "automationScript",
+  "calloutBlock",
+  "toggleBlock",
+  "quoteBlock",
+  "imageBlock",
+  "embedBlock",
+]);
+
+function extractInlineText(content: EditorInline[] | string | undefined): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((item) => item?.text ?? "").join("");
+  return "";
+}
+
+function extractTableCellText(cell: EditorTableCell): string {
+  if (typeof cell === "string") return cell;
+  if (Array.isArray(cell)) return extractInlineText(cell);
+  if (cell && typeof cell === "object" && "content" in cell) {
+    return extractInlineText(cell.content);
+  }
+  return "";
+}
+
+function isTableContent(content: EditorBlock["content"]): content is EditorTableContent {
+  return Boolean(content && typeof content === "object" && !Array.isArray(content) && content.type === "tableContent" && Array.isArray(content.rows));
+}
+
+function toBlockNoteTable(id: string, headers: string[], rows: string[][]): Record<string, unknown> {
+  const colCount = Math.max(1, headers.length, ...rows.map((r) => r.length));
+  const normalizeRow = (cells: string[]) => ({
+    cells: Array.from({ length: colCount }, (_, idx) => [{ type: "text", text: cells[idx] ?? "", styles: {} }]),
+  });
+  return {
+    id,
+    type: "table",
+    props: {},
+    content: {
+      type: "tableContent",
+      headerRows: 1,
+      rows: [normalizeRow(headers), ...rows.map(normalizeRow)],
+    },
+    children: [],
+  };
+}
 
 function learningBlockFromEditor(block: EditorBlock): LearningBlock | null {
   if (block.type !== "executableCode" && block.type !== "formulaExample" && block.type !== "automationScript") return null;
@@ -81,7 +143,7 @@ export function mergeLearningBlocksIntoEditorBlocks(editorBlocks: unknown[], rea
 
 function editorText(block: EditorBlock): string {
   if (typeof block.content === "string") return block.content;
-  if (Array.isArray(block.content)) return block.content.map((item) => item.text ?? "").join("");
+  if (Array.isArray(block.content)) return block.content.map((item) => item?.text ?? "").join("");
   return "";
 }
 
@@ -92,6 +154,104 @@ function deepText(block: EditorBlock): string {
   if (own) parts.push(own);
   for (const child of block.children ?? []) parts.push(deepText(child as EditorBlock));
   return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+function extractLegacyTableRows(block: EditorBlock): { headers: string[]; rows: string[][] } {
+  const headers: string[] = [];
+  const rows: string[][] = [];
+  const walkRows = (node: EditorBlock) => {
+    for (const child of node.children ?? []) {
+      const row = child as EditorBlock;
+      if (row.type === "tableRow") {
+        const cells = (row.children ?? []).map((cell) => deepText(cell as EditorBlock));
+        if (headers.length === 0) headers.push(...cells);
+        else rows.push(cells);
+      } else {
+        walkRows(row);
+      }
+    }
+  };
+  walkRows(block);
+  return { headers, rows };
+}
+
+/**
+ * Sanitize stored editorBlocks before passing them into BlockNote:
+ * - Upgrades legacy `tableBlock` nodes to native BlockNote `table` (`tableContent`).
+ * - Converts any unregistered block type safely into a `paragraph` so BlockNote never crashes.
+ * - Deduplicates block IDs and guarantees at least one block.
+ */
+export function sanitizeEditorBlocks(value: unknown[]): unknown[] {
+  const seenIds = new Set<string>();
+  const uniqueId = (rawId: string | undefined, fallbackIndex: number): string => {
+    const base = rawId && rawId.trim() ? rawId.trim() : `block-${fallbackIndex}`;
+    let candidate = base;
+    let suffix = 2;
+    while (seenIds.has(candidate)) candidate = `${base}-${suffix++}`;
+    seenIds.add(candidate);
+    return candidate;
+  };
+
+  const sanitized: unknown[] = [];
+
+  for (let i = 0; i < value.length; i++) {
+    const raw = value[i];
+    if (!raw || typeof raw !== "object") continue;
+    const block = raw as EditorBlock;
+    const id = uniqueId(block.id, i);
+
+    if (block.type === "tableBlock") {
+      const { headers, rows } = extractLegacyTableRows(block);
+      if (headers.length > 0) {
+        sanitized.push(toBlockNoteTable(id, headers, rows));
+      }
+      continue;
+    }
+
+    if (block.type === "table") {
+      if (isTableContent(block.content)) {
+        const normalizedRows = block.content.rows.map((row) => ({
+          cells: (row.cells ?? []).map((cell) => [{ type: "text", text: extractTableCellText(cell), styles: {} }]),
+        }));
+        if (normalizedRows.length > 0 && normalizedRows[0].cells.length > 0) {
+          sanitized.push({
+            id,
+            type: "table",
+            props: {},
+            content: {
+              type: "tableContent",
+              headerRows: block.content.headerRows ?? 1,
+              rows: normalizedRows,
+            },
+            children: [],
+          });
+        }
+      } else {
+        const { headers, rows } = extractLegacyTableRows(block);
+        if (headers.length > 0) sanitized.push(toBlockNoteTable(id, headers, rows));
+      }
+      continue;
+    }
+
+    if (!block.type || !VALID_EDITOR_BLOCK_TYPES.has(block.type)) {
+      const fallback = deepText(block);
+      if (fallback) {
+        sanitized.push({
+          id,
+          type: "paragraph",
+          content: [{ type: "text", text: fallback, styles: {} }],
+          children: [],
+        });
+      }
+      continue;
+    }
+
+    sanitized.push({ ...block, id });
+  }
+
+  return sanitized.length > 0
+    ? sanitized
+    : [{ id: "empty-0", type: "paragraph", content: [{ type: "text", text: "", styles: {} }], children: [] }];
 }
 
 export function editorBlocksToReaderBlocks(value: unknown[]): ContentBlock[] {
@@ -121,25 +281,18 @@ export function editorBlocksToReaderBlocks(value: unknown[]): ContentBlock[] {
 
     flushList();
 
-    // Table block: flatten nested tableBlock/table → tableRow → tableCell
+    // Table block: support native BlockNote v0.52 tableContent AND legacy nested tableRow/tableCell
     if (block.type === "tableBlock" || block.type === "table") {
-      const headers: string[] = [];
-      const rows: string[][] = [];
-      const walkRows = (node: EditorBlock) => {
-        for (const child of node.children ?? []) {
-          const row = child as EditorBlock;
-          if (row.type === "tableRow") {
-            const cells = (row.children ?? []).map((cell) => deepText(cell as EditorBlock));
-            if (headers.length === 0) headers.push(...cells);
-            else rows.push(cells);
-          } else {
-            walkRows(row);
-          }
+      if (isTableContent(block.content)) {
+        const allRows = block.content.rows.map((row) => (row.cells ?? []).map(extractTableCellText));
+        if (allRows.length > 0 && allRows[0].length > 0) {
+          result.push({ id, type: "table", headers: allRows[0], rows: allRows.slice(1) });
         }
-      };
-      walkRows(block);
-      if (headers.length > 0) {
-        result.push({ id, type: "table", headers, rows });
+      } else {
+        const { headers, rows } = extractLegacyTableRows(block);
+        if (headers.length > 0) {
+          result.push({ id, type: "table", headers, rows });
+        }
       }
       continue;
     }
@@ -215,9 +368,7 @@ export function readerBlocksToEditorBlocks(blocks: ContentBlock[]): unknown[] {
     if (block.type === "image") return [{ id: block.id, type: "imageBlock", props: { src: block.src, alt: block.alt, caption: block.caption ?? "", width: block.width ?? 0, height: block.height ?? 0 }, children: [] }];
     if (block.type === "embed") return [{ id: block.id, type: "embedBlock", props: { url: block.url, embedType: block.embedType, caption: block.caption ?? "" }, children: [] }];
     if (block.type === "table") {
-      const toCell = (text: string, r: number, c: number) => ({ id: `${block.id}-c${r}-${c}`, type: "tableCell", props: {}, children: [{ id: `${block.id}-p${r}-${c}`, type: "paragraph", content: [{ type: "text", text, styles: {} }], children: [] }] });
-      const toRow = (cells: string[], r: number) => ({ id: `${block.id}-r${r}`, type: "tableRow", props: {}, children: cells.map((cell, c) => toCell(cell, r, c)) });
-      return [{ id: block.id, type: "tableBlock", props: {}, children: [toRow(block.headers, 0), ...block.rows.map((row, i) => toRow(row, i + 1))] }];
+      return [toBlockNoteTable(block.id, block.headers, block.rows)];
     }
     if (block.type === "query-example") {
       const blocksOut: unknown[] = [
