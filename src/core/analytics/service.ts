@@ -12,16 +12,43 @@ export interface TopArticleView {
   views: number;
 }
 
+export interface TopPathView {
+  path: string;
+  label: string;
+  views: number;
+}
+
 export interface PageViewSummary {
   days: number;
   totalViews: number;
   articleViews: number;
   todayViews: number;
   topArticles: TopArticleView[];
-  topPaths: { path: string; views: number }[];
+  topPaths: TopPathView[];
   viewsByDay: { date: string; views: number }[];
   topReferrers: { referrer: string; views: number }[];
 }
+
+const STATIC_PAGE_LABELS: Record<string, string> = {
+  "/": "Home (หน้าแรก)",
+  "/knowledge": "Knowledge Hub (คลังความรู้)",
+  "/learning": "Learning Hub",
+  "/series": "Series ทั้งหมด",
+  "/categories": "หมวดหมู่ทั้งหมด",
+  "/tags": "แท็กทั้งหมด",
+  "/collections": "Collections",
+  "/tools": "Web Tools",
+  "/tools/typing": "Web Tools · Typing Lab",
+  "/tools/randomizer": "Web Tools · Randomizer",
+  "/tools/quiz-games": "Web Tools · Quiz Games",
+  "/portfolio": "Portfolio",
+  "/projects": "Projects",
+  "/resume": "Resume",
+  "/about": "About (เกี่ยวกับฉัน)",
+  "/contact": "Contact (ติดต่อ)",
+  "/search": "Search (ค้นหา)",
+  "/archive": "Archive",
+};
 
 function normalizeHost(host?: string | null): string | null {
   if (!host) return null;
@@ -102,22 +129,33 @@ export async function getPageViewSummary(days = 30): Promise<PageViewSummary> {
   const todayStart = getBangkokTodayStartUtc(now);
   const excludedReferrers = Array.from(SELF_REFERRER_HOSTS);
 
-  const [totalViews, articleViews, todayViews, topArticlesRaw, topPaths, viewsByDay, topReferrers] = await Promise.all([
+  const [
+    totalViews,
+    todayViews,
+    topArticlesRaw,
+    topPathsRaw,
+    viewsByDay,
+    topReferrers,
+    publishedContents,
+    categories,
+    seriesList,
+    tags,
+    subjects,
+    projects,
+  ] = await Promise.all([
     prisma.pageView.count({ where: { date: { gte: since } } }),
-    prisma.pageView.count({ where: { date: { gte: since }, path: { startsWith: "/knowledge/" } } }),
     prisma.pageView.count({ where: { date: { gte: todayStart } } }),
     prisma.pageView.groupBy({
       by: ["path"],
       _count: { path: true },
       orderBy: { _count: { path: "desc" } },
-      take: 20,
       where: { date: { gte: since }, path: { startsWith: "/knowledge/" } },
     }),
     prisma.pageView.groupBy({
       by: ["path"],
       _count: { path: true },
       orderBy: { _count: { path: "desc" } },
-      take: 20,
+      take: 60,
       where: { date: { gte: since } },
     }),
     prisma.pageView.findMany({
@@ -135,32 +173,97 @@ export async function getPageViewSummary(days = 30): Promise<PageViewSummary> {
         referrer: { not: null, notIn: excludedReferrers },
       },
     }),
+    prisma.content.findMany({
+      where: { status: "PUBLISHED", visibility: "PUBLIC", deletedAt: null },
+      select: { slug: true, title: true },
+    }),
+    prisma.category.findMany({ select: { slug: true, name: true } }),
+    prisma.series.findMany({ where: { visibility: "PUBLIC" }, select: { slug: true, name: true } }),
+    prisma.tag.findMany({ select: { slug: true, name: true } }),
+    prisma.learningSubject.findMany({ where: { visibility: "PUBLIC" }, select: { slug: true, name: true } }).catch(() => []),
+    prisma.portfolioProject.findMany({ where: { visibility: "PUBLIC" }, select: { slug: true, title: true } }).catch(() => []),
   ]);
 
-  // Resolve article titles for top /knowledge/[slug] paths
-  const articleSlugs = topArticlesRaw
-    .map((item) => item.path.replace(/^\/knowledge\//, "").trim())
-    .filter((slug) => Boolean(slug) && !slug.includes("/"));
+  const titleBySlug = new Map(publishedContents.map((c) => [c.slug, c.title]));
+  const categoryBySlug = new Map(categories.map((c) => [c.slug, c.name]));
+  const seriesBySlug = new Map(seriesList.map((s) => [s.slug, s.name]));
+  const tagBySlug = new Map(tags.map((t) => [t.slug, t.name]));
+  const subjectBySlug = new Map(subjects.map((s) => [s.slug, s.name]));
+  const projectBySlug = new Map(projects.map((p) => [p.slug, p.title]));
 
-  const matchedContents = articleSlugs.length
-    ? await prisma.content.findMany({
-        where: { slug: { in: articleSlugs }, deletedAt: null },
-        select: { slug: true, title: true },
-      })
-    : [];
-  const titleBySlug = new Map(matchedContents.map((c) => [c.slug, c.title]));
+  function decodeSlug(raw: string): string {
+    try {
+      return decodeURIComponent(raw).trim();
+    } catch {
+      return raw.trim();
+    }
+  }
 
-  const topArticles: TopArticleView[] = topArticlesRaw
-    .map((item) => {
-      const slug = item.path.replace(/^\/knowledge\//, "").trim();
-      return {
-        path: item.path,
-        slug,
-        title: titleBySlug.get(slug) ?? slug,
-        views: item._count.path,
-      };
-    })
-    .filter((item) => Boolean(item.slug) && !item.slug.includes("/"));
+  // Only include existing PUBLISHED + PUBLIC articles in Top Articles and articleViews
+  const topArticles: TopArticleView[] = [];
+  let articleViews = 0;
+  for (const item of topArticlesRaw) {
+    const slug = decodeSlug(item.path.replace(/^\/knowledge\//, ""));
+    const title = titleBySlug.get(slug);
+    if (!title) continue;
+    articleViews += item._count.path;
+    topArticles.push({
+      path: item.path,
+      slug,
+      title,
+      views: item._count.path,
+    });
+  }
+
+  function resolvePathLabel(path: string): string | null {
+    if (STATIC_PAGE_LABELS[path]) return STATIC_PAGE_LABELS[path];
+
+    if (path.startsWith("/knowledge/")) {
+      const slug = decodeSlug(path.slice("/knowledge/".length));
+      const title = titleBySlug.get(slug);
+      return title ?? null; // Hide deleted or unpublished articles
+    }
+    if (path.startsWith("/categories/")) {
+      const slug = decodeSlug(path.slice("/categories/".length));
+      const name = categoryBySlug.get(slug);
+      return name ? `หมวดหมู่ · ${name}` : null;
+    }
+    if (path.startsWith("/series/")) {
+      const slug = decodeSlug(path.slice("/series/".length));
+      const name = seriesBySlug.get(slug);
+      return name ? `Series · ${name}` : null;
+    }
+    if (path.startsWith("/tags/")) {
+      const slug = decodeSlug(path.slice("/tags/".length));
+      if (slug === "private") return null;
+      const name = tagBySlug.get(slug);
+      return name ? `แท็ก · #${name}` : null;
+    }
+    if (path.startsWith("/learning/")) {
+      const parts = path.slice("/learning/".length).split("/").map(decodeSlug);
+      const subjectName = subjectBySlug.get(parts[0]);
+      if (!subjectName) return null;
+      return parts.length > 1 ? `Learning · ${subjectName} (${parts[1]})` : `Learning · ${subjectName}`;
+    }
+    if (path.startsWith("/portfolio/projects/")) {
+      const slug = decodeSlug(path.slice("/portfolio/projects/".length));
+      const title = projectBySlug.get(slug);
+      return title ? `Portfolio · ${title}` : null;
+    }
+    return decodeSlug(path);
+  }
+
+  const topPaths: TopPathView[] = [];
+  for (const item of topPathsRaw) {
+    const label = resolvePathLabel(item.path);
+    if (!label) continue;
+    topPaths.push({
+      path: item.path,
+      label,
+      views: item._count.path,
+    });
+    if (topPaths.length >= 20) break;
+  }
 
   // Aggregate views by day in Asia/Bangkok timezone
   const dayMap = new Map<string, number>();
@@ -177,8 +280,8 @@ export async function getPageViewSummary(days = 30): Promise<PageViewSummary> {
     totalViews,
     articleViews,
     todayViews,
-    topArticles,
-    topPaths: topPaths.map((p) => ({ path: p.path, views: p._count.path })),
+    topArticles: topArticles.slice(0, 20),
+    topPaths,
     viewsByDay: dailyViews,
     topReferrers: topReferrers
       .filter((r) => r.referrer !== null && !isSelfReferrer(r.referrer))

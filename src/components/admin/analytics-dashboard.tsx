@@ -9,13 +9,19 @@ interface TopArticleView {
   views: number;
 }
 
+interface TopPathView {
+  path: string;
+  label: string;
+  views: number;
+}
+
 interface PageViewSummary {
   days: number;
   totalViews: number;
   articleViews: number;
   todayViews: number;
   topArticles: TopArticleView[];
-  topPaths: { path: string; views: number }[];
+  topPaths: TopPathView[];
   viewsByDay: { date: string; views: number }[];
   topReferrers: { referrer: string; views: number }[];
 }
@@ -159,8 +165,8 @@ export function AnalyticsDashboard() {
             <ul className="analytics-list">
               {data.topPaths.slice(0, 10).map((item) => (
                 <li key={item.path} className="analytics-list-item">
-                  <a href={item.path} target="_blank" rel="noopener noreferrer" className="analytics-path">
-                    {item.path}
+                  <a href={item.path} target="_blank" rel="noopener noreferrer" className="analytics-path" title={`${item.label} (${item.path})`}>
+                    {item.label}
                   </a>
                   <span className="analytics-count">{item.views.toLocaleString()}</span>
                 </li>
