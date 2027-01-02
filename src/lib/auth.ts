@@ -30,11 +30,14 @@ function signature(payload: string, secret: string) {
   return createHmac("sha256", secret).update(payload).digest("hex");
 }
 
+const REVOKED_BEFORE_SETTING_KEY = "security.sessionsRevokedBefore";
+
 export async function createOwnerSession(identifier: string, password: string) {
   const config = authConfig();
   if (!config || !safeEqual(identifier, config.identifier) || !safeEqual(password, config.password)) return false;
-  const expiresAt = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
-  const payload = `${config.identifier}.${expiresAt}`;
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const expiresAt = issuedAt + SESSION_SECONDS;
+  const payload = `${config.identifier}.${issuedAt}.${expiresAt}`;
   (await cookies()).set(SESSION_COOKIE, `${payload}.${signature(payload, config.secret)}`, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -43,6 +46,24 @@ export async function createOwnerSession(identifier: string, password: string) {
     maxAge: SESSION_SECONDS,
   });
   return true;
+}
+
+export async function revokeAllOwnerSessions() {
+  const nowSec = Math.floor(Date.now() / 1000) + 1;
+  await prisma.siteSetting.upsert({
+    where: { key: REVOKED_BEFORE_SETTING_KEY },
+    update: { valueJson: nowSec },
+    create: { key: REVOKED_BEFORE_SETTING_KEY, valueJson: nowSec },
+  });
+}
+
+async function getSessionsRevokedBefore(): Promise<number> {
+  try {
+    const row = await prisma.siteSetting.findUnique({ where: { key: REVOKED_BEFORE_SETTING_KEY } });
+    return typeof row?.valueJson === "number" && Number.isFinite(row.valueJson) ? row.valueJson : 0;
+  } catch {
+    return 0;
+  }
 }
 
 export async function getOwnerSession() {
@@ -54,10 +75,29 @@ export async function getOwnerSession() {
   if (parts.length < 3) return null;
   const suppliedSignature = parts.pop() ?? "";
   const expiresAt = Number(parts.pop());
-  const identifier = parts.join(".");
-  const payload = `${identifier}.${expiresAt}`;
-  if (!Number.isFinite(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) return null;
+
+  // Support both new format (identifier.issuedAt.expiresAt.sig) and legacy (identifier.expiresAt.sig)
+  let issuedAt = expiresAt - SESSION_SECONDS;
+  let identifier: string;
+  let payload: string;
+
+  const maybeIssuedAt = parts.length >= 2 ? Number(parts[parts.length - 1]) : NaN;
+  if (Number.isFinite(maybeIssuedAt) && maybeIssuedAt > 1_700_000_000 && maybeIssuedAt <= expiresAt) {
+    issuedAt = Number(parts.pop());
+    identifier = parts.join(".");
+    payload = `${identifier}.${issuedAt}.${expiresAt}`;
+  } else {
+    identifier = parts.join(".");
+    payload = `${identifier}.${expiresAt}`;
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(expiresAt) || expiresAt <= nowSec) return null;
   if (!safeEqual(identifier, config.identifier) || !safeEqual(suppliedSignature, signature(payload, config.secret))) return null;
+
+  const revokedBefore = await getSessionsRevokedBefore();
+  if (revokedBefore > 0 && issuedAt < revokedBefore) return null;
+
   return process.env.OWNER_EMAIL
     ? prisma.user.findUnique({ where: { email: process.env.OWNER_EMAIL } })
     : prisma.user.findFirst({ where: { role: "OWNER" }, orderBy: { createdAt: "asc" } });

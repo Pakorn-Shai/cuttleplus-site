@@ -13,6 +13,7 @@ export interface CategorySummary {
   slug: string;
   color: string;
   icon: string;
+  contentCount?: number;
 }
 
 export interface TagSummary {

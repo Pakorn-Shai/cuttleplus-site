@@ -1,4 +1,4 @@
-import type { CjkUnit, CjkWord, KeyErrorStat, LanguageId, TypingLesson } from "./types";
+import type { CjkInputMode, CjkUnit, CjkWord, KeyErrorStat, LanguageId, TypingLesson } from "./types";
 
 export function calculateMetrics(params: {
   correctChars: number;
@@ -23,7 +23,6 @@ export function calculateStars(
   accuracy: number,
   target: { twoStar: number; threeStar: number },
 ): 0 | 1 | 2 | 3 {
-  if (accuracy < 80) return 0;
   if (accuracy >= 96 && wpm >= target.threeStar) return 3;
   if (accuracy >= 90 && wpm >= target.twoStar) return 2;
   if (accuracy >= 85) return 1;
@@ -85,8 +84,23 @@ export function getWeakKeys(
 export function buildWeakKeyLesson(
   language: LanguageId,
   keyStats: Record<string, KeyErrorStat>,
+  cjkInputMode: CjkInputMode = "romanization",
 ): TypingLesson | null {
-  const weak = getWeakKeys(keyStats, 5);
+  const isCjk = language === "hk" || language === "cn";
+  const filteredStats: Record<string, KeyErrorStat> = {};
+
+  for (const [key, stat] of Object.entries(keyStats)) {
+    if (!key.trim() || stat.misses <= 0) continue;
+    if (isCjk) {
+      const isAsciiKey = /^[a-z0-9]$/i.test(key);
+      const isHanziKey = /[\u3400-\u9FFF\uF900-\uFAFF]/.test(key);
+      if (cjkInputMode === "romanization" && !isAsciiKey) continue;
+      if (cjkInputMode === "ime" && !isHanziKey) continue;
+    }
+    filteredStats[key] = stat;
+  }
+
+  const weak = getWeakKeys(filteredStats, 5);
   if (weak.length === 0) return null;
 
   const keys = weak.map((w) => w.key);
@@ -97,6 +111,28 @@ export function buildWeakKeyLesson(
     const b = keys[(i + 1) % keys.length];
     const c = keys[(i + 2) % keys.length];
     groups.push(i % 2 === 0 ? `${a}${b}${a}${b}` : `${a}${b}${c}${a}`);
+  }
+
+  // For CJK IME mode, keep characters continuous (no ASCII space) and provide CjkWord entries
+  if (isCjk && cjkInputMode === "ime") {
+    const words: CjkWord[] = groups.map((group) => ({
+      hanzi: group,
+      meaning: "",
+      units: Array.from(group).map((hanzi) => ({ hanzi, roman: "", displayRoman: "" })),
+    }));
+    return {
+      id: `${language}-weak-drill-ime`,
+      language,
+      chapter: 0,
+      chapterTitle: "ซ้อมเฉพาะจุดอ่อน",
+      order: 0,
+      title: "ซ่อมอักษรที่พลาดบ่อย (IME)",
+      subtitle: `ฝึกพิมพ์ซ้ำอักษรที่ระบบตรวจพบว่าพลาดบ่อย: ${keys.join("  ")}`,
+      focusKeys: keys,
+      words,
+      targetWpm: { twoStar: 20, threeStar: 32 },
+      isWeakKeyDrill: true,
+    };
   }
 
   return {

@@ -16,7 +16,11 @@ export function SiteFooter({ siteName = "Ideorin Hub", footerText = "Every idea 
           <Link href={"/portfolio" as Route}>Portfolio</Link>
           <Link href={"/resume" as Route}>Resume</Link>
           <Link href={"/series" as Route}>Series</Link>
-          <Link href="/admin">Admin</Link>
+          <Link href={"/categories" as Route}>หมวดหมู่</Link>
+          <Link href={"/archive" as Route}>Archive</Link>
+          <Link href={"/about" as Route}>เกี่ยวกับ</Link>
+          <Link href={"/contact" as Route}>ติดต่อ</Link>
+          <a href="/rss.xml">RSS</a>
           <a href="/sitemap.xml">Sitemap</a>
           <a href="/llms.txt">llms.txt</a>
         </nav>

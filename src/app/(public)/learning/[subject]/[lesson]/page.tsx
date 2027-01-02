@@ -6,23 +6,10 @@ import { notFound } from "next/navigation";
 import { ArticleReader } from "@/components/public/article-reader";
 import { contentRepository } from "@/core/content/repository";
 import { findPublicLearningLesson, getTrackMeta } from "@/core/learning/repository";
+import { extractYouTubeId } from "@/core/media/youtube";
+import { getCanonicalSiteUrl } from "@/lib/safe-url";
 
 type Props = { params: Promise<{ subject: string; lesson: string }> };
-
-function extractYoutubeId(url?: string): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname === "youtu.be") return parsed.pathname.slice(1).split("/")[0] || null;
-    if (parsed.hostname.includes("youtube.com")) {
-      if (parsed.pathname.startsWith("/embed/")) return parsed.pathname.split("/")[2] || null;
-      return parsed.searchParams.get("v");
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { subject, lesson } = await params;
@@ -32,6 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: `${data.lesson.title} · ${data.lesson.subjectName} — Learning Hub`,
     description: data.lesson.summary || `บทเรียน ${data.lesson.title} ในวิชา ${data.lesson.subjectName}`,
     alternates: { canonical: `/learning/${subject}/${lesson}` },
+    robots: data.visibility === "UNLISTED" ? { index: false, follow: false } : undefined,
   };
 }
 
@@ -42,22 +30,35 @@ export default async function LearningLessonPage({ params }: Props) {
 
   const { lesson, previous, next, totalLessons, lessonIndex } = data;
   const trackMeta = getTrackMeta(lesson.track);
-  const youtubeId = extractYoutubeId(lesson.youtubeUrl);
+  const youtubeId = lesson.youtubeUrl ? extractYouTubeId(lesson.youtubeUrl) : null;
+  const siteUrl = getCanonicalSiteUrl();
 
-  // Resolve any related Knowledge Base articles
+  // Resolve only PUBLIC related Knowledge Base articles (never leak UNLISTED articles)
   const relatedArticles = (
     await Promise.all(lesson.relatedContentSlugs.map((slug) => contentRepository.findPublicBySlug(slug)))
-  ).filter((item): item is NonNullable<typeof item> => item !== null);
+  ).filter((item): item is NonNullable<typeof item> => item !== null && item.visibility === "public");
+
+  const lessonLd = {
+    "@context": "https://schema.org",
+    "@type": "LearningResource",
+    name: lesson.title,
+    description: lesson.summary || lesson.title,
+    inLanguage: "th",
+    url: `${siteUrl}/learning/${lesson.subjectSlug}/${lesson.slug}`,
+    datePublished: lesson.publishedAt,
+    dateModified: lesson.updatedAt,
+    educationalLevel: lesson.gradeLevel || trackMeta.shortLabel,
+  };
 
   return (
     <div className="container learning-lesson-shell">
       <nav className="breadcrumbs" aria-label="เส้นทาง" style={{ paddingTop: 28 }}>
         <Link href="/">หน้าแรก</Link>
-        <ChevronRight size={12} />
+        <ChevronRight size={12} aria-hidden="true" />
         <Link href={"/learning" as Route}>Learning Hub</Link>
-        <ChevronRight size={12} />
+        <ChevronRight size={12} aria-hidden="true" />
         <Link href={`/learning/${lesson.subjectSlug}` as Route}>{lesson.subjectName}</Link>
-        <ChevronRight size={12} />
+        <ChevronRight size={12} aria-hidden="true" />
         <span>{lesson.title}</span>
       </nav>
 
@@ -123,6 +124,7 @@ export default async function LearningLessonPage({ params }: Props) {
           </Link>
         )}
       </nav>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(lessonLd).replace(/</g, "\\u003c") }} />
     </div>
   );
 }

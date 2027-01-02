@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { blocksPlainText, buildContentArtifacts, parseStoredDocument } from "./document";
 import type { CategorySummary, CollectionDetail, CollectionSummary, ContentKind, ContentStatus, KnowledgeContent, RelatedContentSummary, SeriesDetail, SeriesNavigation, SourceSummary, SeriesSummary, TagSummary } from "./types";
 
+import { createSlug } from "./slug";
 import { compareTitles } from "./sort";
 
 export type SearchSort = "published" | "relevance" | "updated" | "title_asc" | "title_desc";
@@ -54,7 +55,7 @@ const contentInclude = {
           visibility: true,
           items: {
             where: { content: { deletedAt: null } },
-            select: { contentId: true },
+            select: { contentId: true, content: { select: { status: true, visibility: true } } },
             orderBy: { position: "asc" },
           },
         },
@@ -87,7 +88,7 @@ class PrismaContentRepository implements ContentRepository {
 
   async listPublishedRoutes() {
     return prisma.content.findMany({
-      where: { visibility: { not: "PRIVATE" }, status: "PUBLISHED", deletedAt: null },
+      where: publicContentWhere,
       select: { slug: true },
     });
   }
@@ -119,7 +120,12 @@ class PrismaContentRepository implements ContentRepository {
     if (options?.type) contents = contents.filter((c) => c.type === options.type);
     if (options?.category) contents = contents.filter((c) => c.category.slug === options.category);
     if (options?.series) contents = contents.filter((c) => c.series?.slug === options.series);
-    if (options?.tag) contents = contents.filter((c) => c.tags.includes(options.tag!));
+    if (options?.tag) {
+      const targetTag = options.tag.trim().toLocaleLowerCase("th");
+      contents = contents.filter((c) =>
+        c.tags.some((t) => t.toLocaleLowerCase("th") === targetTag || createSlug(t) === targetTag),
+      );
+    }
 
     if (!term) {
       if (sort === "title_asc") {
@@ -166,7 +172,8 @@ class PrismaContentRepository implements ContentRepository {
       const excerptLower = item.excerpt.toLocaleLowerCase("th");
       const categoryLower = item.category.name.toLocaleLowerCase("th");
       const tagsLower = item.tags.map((t) => t.toLocaleLowerCase("th")).join(" ");
-      const bodyText = item.blocks.map(blockText).join(" ").toLocaleLowerCase("th");
+      const rawBodyText = item.blocks.map(blockText).join(" ");
+      const bodyText = rawBodyText.toLocaleLowerCase("th");
       const sourcesText = (item.sources ?? []).map((s) => [s.title, s.author, s.publisher].filter(Boolean).join(" ")).join(" ").toLocaleLowerCase("th");
       const relationsText = (item.relatedContent ?? []).map((r) => r.title).join(" ").toLocaleLowerCase("th");
       const combinedText = [titleLower, excerptLower, categoryLower, tagsLower, bodyText, sourcesText, relationsText].join(" ");
@@ -191,8 +198,9 @@ class PrismaContentRepository implements ContentRepository {
       // Featured bonus
       if (item.featured) score += 5;
 
-      // Generate match snippet from the first matching region
-      const snippet = generateSnippet(excerptLower || bodyText, searchTokens);
+      // Prefer matching region in excerpt or body while preserving original casing
+      const excerptMatches = searchTokens.some((t) => excerptLower.includes(t));
+      const snippet = generateSnippet(excerptMatches ? item.excerpt : rawBodyText || item.excerpt, searchTokens);
 
       return { item, score, snippet };
     });
@@ -229,12 +237,16 @@ class PrismaContentRepository implements ContentRepository {
   }
 
   async listCategories() {
-    const categories = await prisma.category.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
+    const categories = await prisma.category.findMany({
+      include: { _count: { select: { contents: { where: publicContentWhere } } } },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    });
     return categories.map((category) => ({
       name: category.name,
       slug: category.slug,
       color: category.color ?? "#F28C38",
       icon: category.icon ?? "BookOpen",
+      contentCount: category._count.contents,
     }));
   }
 
@@ -423,20 +435,20 @@ class PrismaContentRepository implements ContentRepository {
   async findSiblingsBySlug(slug: string) {
     const content = await prisma.content.findFirst({
       where: { slug, ...publicContentWhere },
-      select: { id: true, categoryId: true, publishedAt: true },
+      select: { id: true, categoryId: true, publishedAt: true, updatedAt: true },
     });
     if (!content) return {};
 
-    // Find previous/next in the same category by publishedAt
-    const categoryFilter = { ...publicContentWhere, categoryId: content.categoryId ?? undefined };
+    const anchorDate = content.publishedAt ?? content.updatedAt;
+    const categoryFilter = { ...publicContentWhere, categoryId: content.categoryId };
     const [previous, next] = await Promise.all([
       prisma.content.findFirst({
-        where: { ...categoryFilter, publishedAt: content.publishedAt ? { lt: content.publishedAt } : undefined, id: { not: content.id } },
+        where: { ...categoryFilter, publishedAt: { lt: anchorDate }, id: { not: content.id } },
         orderBy: { publishedAt: "desc" },
         select: { title: true, slug: true },
       }),
       prisma.content.findFirst({
-        where: { ...categoryFilter, publishedAt: content.publishedAt ? { gt: content.publishedAt } : undefined, id: { not: content.id } },
+        where: { ...categoryFilter, publishedAt: { gt: anchorDate }, id: { not: content.id } },
         orderBy: { publishedAt: "asc" },
         select: { title: true, slug: true },
       }),
@@ -471,8 +483,9 @@ class PrismaContentRepository implements ContentRepository {
 }
 
 function generateSnippet(text: string, tokens: string[]): string {
+  const lower = text.toLocaleLowerCase("th");
   for (const token of tokens) {
-    const idx = text.indexOf(token);
+    const idx = lower.indexOf(token);
     if (idx >= 0) {
       const start = Math.max(0, idx - 60);
       const end = Math.min(text.length, idx + token.length + 60);
@@ -485,10 +498,20 @@ function generateSnippet(text: string, tokens: string[]): string {
 }
 
 function mapContent(content: ContentRecord, options?: { includeUnpublishedRelations?: boolean }): KnowledgeContent {
+  const includeUnpublished = options?.includeUnpublishedRelations ?? false;
   const artifacts = buildContentArtifacts(parseStoredDocument(content.contentJson).readerBlocks);
-  const publicSeriesItem = content.seriesItems.find((item) => item.series.visibility === "PUBLIC") ?? content.seriesItems[0];
+  const publicSeriesItem = includeUnpublished
+    ? (content.seriesItems.find((item) => item.series.visibility === "PUBLIC") ?? content.seriesItems[0])
+    : content.seriesItems.find((item) => item.series.visibility === "PUBLIC");
+  const visibleSeriesItems = publicSeriesItem
+    ? (includeUnpublished
+        ? publicSeriesItem.series.items
+        : publicSeriesItem.series.items.filter(
+            (item) => item.content.status === "PUBLISHED" && item.content.visibility === "PUBLIC",
+          ))
+    : [];
   const seriesOrderIndex = publicSeriesItem
-    ? publicSeriesItem.series.items.findIndex((item) => item.contentId === content.id)
+    ? visibleSeriesItems.findIndex((item) => item.contentId === content.id)
     : -1;
   return {
     id: content.id,

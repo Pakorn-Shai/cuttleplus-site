@@ -242,14 +242,16 @@ export function SketchToRealityHome({
     setActiveScene(idx);
     const runway = runwayRef.current;
     if (!runway) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = reduced ? "auto" : "smooth";
     if (window.innerWidth < 860) {
-      runway.scrollIntoView({ behavior: "smooth", block: "start" });
+      runway.scrollIntoView({ behavior, block: "start" });
       return;
     }
     const runwayTop = runway.getBoundingClientRect().top + window.scrollY;
     const scrollable = Math.max(1, runway.offsetHeight - window.innerHeight);
     const targetY = runwayTop + (idx / (SCENES.length - 1)) * scrollable;
-    window.scrollTo({ top: targetY, behavior: "smooth" });
+    window.scrollTo({ top: targetY, behavior });
   };
 
   const currentScene = SCENES[activeScene];
@@ -408,8 +410,8 @@ export function SketchToRealityHome({
                 </div>
               </div>
 
-              {/* Layer 1 + 2: 3D Perspective Multi-Plane Visual Theater */}
-              <div className="cinema-stage-arena">
+              {/* Layer 1 + 2: 3D Perspective Multi-Plane Visual Theater (decorative visual mockups) */}
+              <div className="cinema-stage-arena" aria-hidden="true">
                 {/* Scene 0: Knowledge Base 3D Depth Stack */}
                 <div
                   ref={(el) => { sceneLayerRefs.current[0] = el; }}
@@ -618,7 +620,7 @@ export function SketchToRealityHome({
               </div>
 
               {/* Layer 3: Integrated Bottom Editorial Narrative Bar (inside the same single block) */}
-              <div className="cinema-narrative-dock" aria-live="polite">
+              <div className="cinema-narrative-dock">
                 <div className="cinema-narrative-copy">
                   <div className="cinema-narrative-head">
                     <h2>{currentScene.section}</h2>

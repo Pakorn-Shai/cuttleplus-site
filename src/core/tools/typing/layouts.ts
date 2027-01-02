@@ -5,7 +5,7 @@ export const LANGUAGE_LIST: LanguageMeta[] = [
     id: "th",
     shortLabel: "TH",
     nativeName: "ภาษาไทย",
-    thaiName: "ไทย (เกดมณี)",
+    thaiName: "ไทย (เกษมณี)",
     htmlLang: "th",
     layoutLabel: "Kedmanee",
     supportsCjkModes: false,
@@ -261,10 +261,10 @@ export function detectLayoutMismatch(
 
   const isThaiExpected = /[\u0E00-\u0E7F]/.test(expectedChar);
   const isThaiTyped = /[\u0E00-\u0E7F]/.test(typedChar);
-  const isAsciiLetterTyped = /^[a-zA-Z;,'./[\]\\`]$/.test(typedChar);
-  const isAsciiExpected = /^[a-zA-Z0-9\s]$/.test(expectedChar);
+  const isAsciiPrintableTyped = /^[\x21-\x7E]$/.test(typedChar);
+  const isAsciiExpected = /^[\x20-\x7E]$/.test(expectedChar);
 
-  if (language === "th" && isThaiExpected && isAsciiLetterTyped) {
+  if (language === "th" && isThaiExpected && isAsciiPrintableTyped) {
     return "แป้นพิมพ์ยังเป็นภาษาอังกฤษอยู่ — กรุณาสลับภาษาเป็นไทย (Kedmanee)";
   }
   if (language !== "th" && isAsciiExpected && isThaiTyped) {

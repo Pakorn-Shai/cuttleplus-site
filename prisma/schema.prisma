@@ -127,6 +127,9 @@ model Content {
   aiSuggestions       AISuggestion[]
 
   @@index([status, visibility])
+  @@index([status, scheduledAt])
+  @@index([deletedAt])
+  @@index([agentKeyId])
   @@index([updatedAt])
   @@index([publishedAt])
   @@index([categoryId])
@@ -196,6 +199,7 @@ model ContentTag {
   tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
 
   @@id([contentId, tagId])
+  @@index([tagId])
 }
 
 model Series {
@@ -223,6 +227,7 @@ model SeriesItem {
 
   @@id([seriesId, contentId])
   @@unique([seriesId, position])
+  @@index([contentId])
 }
 
 model Collection {
@@ -245,6 +250,7 @@ model CollectionItem {
   content      Content    @relation(fields: [contentId], references: [id], onDelete: Cascade)
 
   @@id([collectionId, contentId])
+  @@index([contentId])
 }
 
 model ContentRelation {
@@ -257,6 +263,8 @@ model ContentRelation {
   createdAt       DateTime     @default(now())
 
   @@unique([sourceContentId, targetContentId, relationType])
+  @@index([targetContentId])
+  @@index([relationType])
 }
 
 model Media {
@@ -296,6 +304,8 @@ model Source {
   note        String?
   verified    Boolean   @default(false)
   createdAt   DateTime  @default(now())
+
+  @@index([contentId])
 }
 
 model AIJob {
@@ -317,6 +327,8 @@ model AIJob {
   completedAt   DateTime?
 
   @@index([inputHash])
+  @@index([status, createdAt])
+  @@index([contentId])
 }
 
 model AISuggestion {
@@ -334,6 +346,10 @@ model AISuggestion {
   status         AISuggestionStatus @default(PENDING)
   createdAt      DateTime           @default(now())
   reviewedAt     DateTime?
+
+  @@index([status, createdAt])
+  @@index([contentId, status])
+  @@index([jobId])
 }
 
 model ThemeActivation {
@@ -370,6 +386,8 @@ model AuditLog {
   createdAt    DateTime @default(now())
 
   @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([action, createdAt])
 }
 
 model RateLimitBucket {
@@ -390,6 +408,7 @@ model PageView {
 
   @@index([date])
   @@index([path])
+  @@index([date, path])
 }
 
 model ContentEmbedding {

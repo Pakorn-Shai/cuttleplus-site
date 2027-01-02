@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { validateSiteBackup } from "@/core/backup/schema";
 import { executeRestore, planRestore, validateBackupIntegrity } from "@/core/backup/restore";
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await executeRestore(backup, owner.id);
+    revalidatePath("/", "layout");
     return NextResponse.json({
       status: "restored",
       restoredAt: result.restoredAt,

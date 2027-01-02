@@ -23,9 +23,21 @@ export async function consumeRateLimit(scope: string, identity: string, limit: n
       "expiresAt" = CASE WHEN "RateLimitBucket"."expiresAt" <= ${now} THEN ${expiresAt} ELSE "RateLimitBucket"."expiresAt" END
     RETURNING "count", "expiresAt"
   `;
+  // Periodically prune expired buckets (~2% of requests) so the table stays bounded
+  if (Math.random() < 0.02) {
+    void prisma.rateLimitBucket.deleteMany({ where: { expiresAt: { lte: now } } }).catch(() => {});
+  }
   return { allowed: row.count <= limit, retryAfter: Math.max(1, Math.ceil((row.expiresAt.getTime() - now.getTime()) / 1000)) };
 }
 
 export function requestClientAddress(headers: Headers) {
-  return headers.get("x-forwarded-for")?.split(",")[0]?.trim() || headers.get("x-real-ip") || "unknown";
+  const vercelIp = headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelIp) return vercelIp;
+  const cfIp = headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+  const realIp = headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const forwarded = headers.get("x-forwarded-for")?.split(",").map((s) => s.trim()).filter(Boolean);
+  if (forwarded && forwarded.length > 0) return forwarded[forwarded.length - 1];
+  return "unknown";
 }

@@ -4,28 +4,15 @@ import { prisma } from "@/lib/prisma";
 import type { SiteBackup } from "./schema";
 import { createSiteBackup, serializeSiteBackup } from "./service";
 
-/**
- * Restore strategy: full replace.
- *
- * A restore deletes every application table that is part of the backup and
- * re-inserts the backup rows with their original ids. Operational tables that
- * are never part of a backup (`RateLimitBucket`, Prisma migration bookkeeping)
- * are left untouched.
- *
- * The workflow is split into three isolated phases so each can be tested and
- * reasoned about independently:
- *   1. `validateBackupIntegrity` — pure, no database access. Checks that all
- *      foreign-key references inside the backup resolve.
- *   2. `planRestore` — read-only. Compares the backup with the live database
- *      and produces a per-table impact summary for the confirmation UI.
- *   3. `executeRestore` — writes inside a single transaction after creating a
- *      pre-restore backup of the current state.
- */
-
 export type BackupTableKey = keyof SiteBackup["data"];
 
 /** Deletion order: children before parents so FK constraints never fire. */
 const DELETE_ORDER: readonly BackupTableKey[] = [
+  "learningLessons",
+  "learningSubjects",
+  "portfolioProjects",
+  "contentEmbeddings",
+  "pageViews",
   "aiSuggestions",
   "aiJobs",
   "revisions",
@@ -35,6 +22,7 @@ const DELETE_ORDER: readonly BackupTableKey[] = [
   "seriesItems",
   "contentTags",
   "contents",
+  "agentApiKeys",
   "tagAliases",
   "auditLogs",
   "media",
@@ -48,7 +36,7 @@ const DELETE_ORDER: readonly BackupTableKey[] = [
   "users",
 ];
 
-/** Insertion order: parents before children. Reverse of DELETE_ORDER. */
+/** Insertion order: parents before children. */
 const INSERT_ORDER: readonly BackupTableKey[] = [
   "users",
   "categories",
@@ -57,6 +45,7 @@ const INSERT_ORDER: readonly BackupTableKey[] = [
   "series",
   "collections",
   "media",
+  "agentApiKeys",
   "contents",
   "contentTags",
   "seriesItems",
@@ -70,6 +59,11 @@ const INSERT_ORDER: readonly BackupTableKey[] = [
   "siteSettings",
   "slugRedirects",
   "auditLogs",
+  "contentEmbeddings",
+  "pageViews",
+  "learningSubjects",
+  "learningLessons",
+  "portfolioProjects",
 ];
 
 /** Fields stored as ISO strings in JSON that must become Date objects again. */
@@ -81,6 +75,7 @@ const DATE_FIELDS: Record<BackupTableKey, readonly string[]> = {
   series: ["createdAt", "updatedAt"],
   collections: ["createdAt", "updatedAt"],
   media: ["createdAt", "updatedAt"],
+  agentApiKeys: ["lastUsedAt", "revokedAt", "createdAt", "updatedAt"],
   contents: ["publishedAt", "scheduledAt", "createdAt", "updatedAt", "deletedAt"],
   contentTags: [],
   seriesItems: [],
@@ -94,6 +89,11 @@ const DATE_FIELDS: Record<BackupTableKey, readonly string[]> = {
   siteSettings: ["updatedAt"],
   slugRedirects: ["createdAt"],
   auditLogs: ["createdAt"],
+  contentEmbeddings: ["createdAt", "updatedAt"],
+  pageViews: ["date", "createdAt"],
+  learningSubjects: ["createdAt", "updatedAt"],
+  learningLessons: ["publishedAt", "createdAt", "updatedAt"],
+  portfolioProjects: ["createdAt", "updatedAt"],
 };
 
 const TABLE_LABELS: Record<BackupTableKey, string> = {
@@ -104,6 +104,7 @@ const TABLE_LABELS: Record<BackupTableKey, string> = {
   series: "Series",
   collections: "Collection",
   media: "Media (metadata)",
+  agentApiKeys: "Agent API Keys",
   contents: "เนื้อหา",
   contentTags: "Content ↔ Tag",
   seriesItems: "Series items",
@@ -117,11 +118,12 @@ const TABLE_LABELS: Record<BackupTableKey, string> = {
   siteSettings: "การตั้งค่าเว็บไซต์",
   slugRedirects: "Slug redirects",
   auditLogs: "Audit log",
+  contentEmbeddings: "Content embeddings",
+  pageViews: "Page views",
+  learningSubjects: "Learning subjects",
+  learningLessons: "Learning lessons",
+  portfolioProjects: "Portfolio projects",
 };
-
-// ---------------------------------------------------------------------------
-// Phase 1 — validation (pure, no database)
-// ---------------------------------------------------------------------------
 
 export interface IntegrityIssue {
   table: BackupTableKey;
@@ -136,19 +138,16 @@ function collectIds(rows: readonly Record<string, unknown>[]): Set<string> {
   return ids;
 }
 
-function collectCompositeIds(rows: readonly Record<string, unknown>[]): Set<string> {
-  const ids = new Set<string>();
+function hasDuplicateCompositeKeys(rows: readonly Record<string, unknown>[], fields: readonly string[]): boolean {
+  const seen = new Set<string>();
   for (const row of rows) {
-    if (typeof row.contentId === "string" && typeof row.tagId === "string") ids.add(`${row.contentId}:${row.tagId}`);
+    const key = fields.map((f) => String(row[f] ?? "")).join("::");
+    if (seen.has(key)) return true;
+    seen.add(key);
   }
-  return ids;
+  return false;
 }
 
-/**
- * Verifies that every foreign-key reference inside the backup resolves to a
- * row that is also present in the backup. This catches corrupted or partially
- * exported files before any database write is attempted.
- */
 export function validateBackupIntegrity(backup: SiteBackup): IntegrityIssue[] {
   const issues: IntegrityIssue[] = [];
   const data = backup.data;
@@ -159,9 +158,11 @@ export function validateBackupIntegrity(backup: SiteBackup): IntegrityIssue[] {
   const seriesIds = collectIds(data.series);
   const collectionIds = collectIds(data.collections);
   const mediaIds = collectIds(data.media);
+  const agentKeyIds = collectIds(data.agentApiKeys);
   const contentIds = collectIds(data.contents);
   const revisionIds = collectIds(data.revisions);
   const aiJobIds = collectIds(data.aiJobs);
+  const learningSubjectIds = collectIds(data.learningSubjects);
 
   const requireRef = (
     table: BackupTableKey,
@@ -169,7 +170,7 @@ export function validateBackupIntegrity(backup: SiteBackup): IntegrityIssue[] {
     field: string,
     target: Set<string>,
     targetLabel: string,
-    options?: { nullable?: boolean; compositeField?: string },
+    options?: { nullable?: boolean },
   ) => {
     for (const row of rows) {
       const value = row[field];
@@ -183,15 +184,16 @@ export function validateBackupIntegrity(backup: SiteBackup): IntegrityIssue[] {
     }
   };
 
-  // Category self-reference.
   for (const row of data.categories) {
     if (row.parentId != null && (typeof row.parentId !== "string" || !categoryIds.has(row.parentId))) {
       issues.push({ table: "categories", message: `หมวดหมู่อ้างอิง parent (${String(row.parentId)}) ที่ไม่มีใน Backup` });
     }
   }
 
+  requireRef("series", data.series, "categoryId", categoryIds, "หมวดหมู่", { nullable: true });
   requireRef("contents", data.contents, "categoryId", categoryIds, "หมวดหมู่", { nullable: true });
   requireRef("contents", data.contents, "coverMediaId", mediaIds, "Media", { nullable: true });
+  requireRef("contents", data.contents, "agentKeyId", agentKeyIds, "Agent API Key", { nullable: true });
   requireRef("contentTags", data.contentTags, "contentId", contentIds, "เนื้อหา");
   requireRef("contentTags", data.contentTags, "tagId", tagIds, "แท็ก");
   requireRef("seriesItems", data.seriesItems, "seriesId", seriesIds, "Series");
@@ -209,19 +211,23 @@ export function validateBackupIntegrity(backup: SiteBackup): IntegrityIssue[] {
   requireRef("aiSuggestions", data.aiSuggestions, "jobId", aiJobIds, "AI job");
   requireRef("tagAliases", data.tagAliases, "tagId", tagIds, "แท็ก");
   requireRef("auditLogs", data.auditLogs, "userId", userIds, "ผู้ใช้", { nullable: true });
+  requireRef("learningLessons", data.learningLessons, "subjectId", learningSubjectIds, "Learning Subject");
 
-  // Detect duplicate composite keys that would violate primary keys.
-  const contentTagKeys = collectCompositeIds(data.contentTags);
-  if (contentTagKeys.size !== data.contentTags.length) {
+  if (hasDuplicateCompositeKeys(data.contentTags, ["contentId", "tagId"])) {
     issues.push({ table: "contentTags", message: "พบ Content ↔ Tag ซ้ำกันใน Backup" });
+  }
+  if (hasDuplicateCompositeKeys(data.seriesItems, ["seriesId", "contentId"]) || hasDuplicateCompositeKeys(data.seriesItems, ["seriesId", "position"])) {
+    issues.push({ table: "seriesItems", message: "พบ Series item ซ้ำกันใน Backup" });
+  }
+  if (hasDuplicateCompositeKeys(data.collectionItems, ["collectionId", "contentId"])) {
+    issues.push({ table: "collectionItems", message: "พบ Collection item ซ้ำกันใน Backup" });
+  }
+  if (hasDuplicateCompositeKeys(data.contentRelations, ["sourceContentId", "targetContentId", "relationType"])) {
+    issues.push({ table: "contentRelations", message: "พบ Content relation ซ้ำกันใน Backup" });
   }
 
   return issues;
 }
-
-// ---------------------------------------------------------------------------
-// Phase 2 — planning (read-only)
-// ---------------------------------------------------------------------------
 
 export interface RestoreTablePlan {
   table: BackupTableKey;
@@ -247,6 +253,7 @@ async function countTable(table: BackupTableKey): Promise<number> {
     case "series": return prisma.series.count();
     case "collections": return prisma.collection.count();
     case "media": return prisma.media.count();
+    case "agentApiKeys": return prisma.agentApiKey.count();
     case "contents": return prisma.content.count();
     case "contentTags": return prisma.contentTag.count();
     case "seriesItems": return prisma.seriesItem.count();
@@ -260,16 +267,23 @@ async function countTable(table: BackupTableKey): Promise<number> {
     case "siteSettings": return prisma.siteSetting.count();
     case "slugRedirects": return prisma.slugRedirect.count();
     case "auditLogs": return prisma.auditLog.count();
+    case "contentEmbeddings": return prisma.contentEmbedding.count();
+    case "pageViews": return prisma.pageView.count();
+    case "learningSubjects": return prisma.learningSubject.count();
+    case "learningLessons": return prisma.learningLesson.count();
+    case "portfolioProjects": return prisma.portfolioProject.count();
   }
 }
 
 export async function planRestore(backup: SiteBackup): Promise<RestorePlan> {
+  const counts = await Promise.all(INSERT_ORDER.map((table) => countTable(table)));
   const tables: RestoreTablePlan[] = [];
   let totalCurrent = 0;
   let totalBackup = 0;
 
-  for (const table of INSERT_ORDER) {
-    const currentCount = await countTable(table);
+  for (let i = 0; i < INSERT_ORDER.length; i += 1) {
+    const table = INSERT_ORDER[i];
+    const currentCount = counts[i];
     const backupCount = backup.data[table].length;
     tables.push({ table, label: TABLE_LABELS[table], currentCount, backupCount });
     totalCurrent += currentCount;
@@ -290,10 +304,6 @@ export async function planRestore(backup: SiteBackup): Promise<RestorePlan> {
   return { backupCreatedAt: backup.createdAt, tables, totalCurrent, totalBackup, warnings };
 }
 
-// ---------------------------------------------------------------------------
-// Phase 3 — writing (transactional)
-// ---------------------------------------------------------------------------
-
 export interface RestoreResult {
   restoredAt: string;
   backupCreatedAt: string;
@@ -313,10 +323,6 @@ function prepareRows(table: BackupTableKey, rows: readonly Record<string, unknow
   });
 }
 
-/**
- * Sort categories so parents are inserted before children, then neutralise
- * the self-reference for the initial bulk insert and patch it back afterwards.
- */
 function orderCategories(rows: readonly Record<string, unknown>[]): Record<string, unknown>[] {
   const byId = new Map(rows.map((row) => [row.id as string, row]));
   const ordered: Record<string, unknown>[] = [];
@@ -340,6 +346,11 @@ function orderCategories(rows: readonly Record<string, unknown>[]): Record<strin
 async function deleteAll(tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]): Promise<void> {
   for (const table of DELETE_ORDER) {
     switch (table) {
+      case "learningLessons": await tx.learningLesson.deleteMany(); break;
+      case "learningSubjects": await tx.learningSubject.deleteMany(); break;
+      case "portfolioProjects": await tx.portfolioProject.deleteMany(); break;
+      case "contentEmbeddings": await tx.contentEmbedding.deleteMany(); break;
+      case "pageViews": await tx.pageView.deleteMany(); break;
       case "aiSuggestions": await tx.aISuggestion.deleteMany(); break;
       case "aiJobs": await tx.aIJob.deleteMany(); break;
       case "revisions": await tx.contentRevision.deleteMany(); break;
@@ -349,6 +360,7 @@ async function deleteAll(tx: Parameters<Parameters<typeof prisma.$transaction>[0
       case "seriesItems": await tx.seriesItem.deleteMany(); break;
       case "contentTags": await tx.contentTag.deleteMany(); break;
       case "contents": await tx.content.deleteMany(); break;
+      case "agentApiKeys": await tx.agentApiKey.deleteMany(); break;
       case "tagAliases": await tx.tagAlias.deleteMany(); break;
       case "auditLogs": await tx.auditLog.deleteMany(); break;
       case "media": await tx.media.deleteMany(); break;
@@ -412,6 +424,10 @@ async function insertAll(
         if (rows.length) await tx.media.createMany({ data: rows as never[] });
         count = rows.length;
         break;
+      case "agentApiKeys":
+        if (rows.length) await tx.agentApiKey.createMany({ data: rows as never[] });
+        count = rows.length;
+        break;
       case "contents":
         if (rows.length) await tx.content.createMany({ data: rows as never[] });
         count = rows.length;
@@ -464,6 +480,26 @@ async function insertAll(
         if (rows.length) await tx.auditLog.createMany({ data: rows as never[] });
         count = rows.length;
         break;
+      case "contentEmbeddings":
+        if (rows.length) await tx.contentEmbedding.createMany({ data: rows as never[] });
+        count = rows.length;
+        break;
+      case "pageViews":
+        if (rows.length) await tx.pageView.createMany({ data: rows as never[] });
+        count = rows.length;
+        break;
+      case "learningSubjects":
+        if (rows.length) await tx.learningSubject.createMany({ data: rows as never[] });
+        count = rows.length;
+        break;
+      case "learningLessons":
+        if (rows.length) await tx.learningLesson.createMany({ data: rows as never[] });
+        count = rows.length;
+        break;
+      case "portfolioProjects":
+        if (rows.length) await tx.portfolioProject.createMany({ data: rows as never[] });
+        count = rows.length;
+        break;
     }
 
     inserted[table] = count;
@@ -472,14 +508,13 @@ async function insertAll(
   return inserted;
 }
 
-/**
- * Executes a confirmed restore. A full backup of the current state is created
- * first and returned so the caller can persist it; the actual replace happens
- * inside a single transaction so a failure never leaves a half-written database.
- */
 export async function executeRestore(backup: SiteBackup, userId: string): Promise<RestoreResult> {
   const preRestoreBackup = await createSiteBackup();
   const preRestoreBackupJson = serializeSiteBackup(preRestoreBackup);
+
+  const restoredUserIds = collectIds(backup.data.users);
+  const firstRestoredOwner = backup.data.users.find((u) => typeof u.id === "string")?.id as string | undefined;
+  const safeAuditUserId = restoredUserIds.has(userId) ? userId : (firstRestoredOwner ?? null);
 
   const inserted = await prisma.$transaction(
     async (tx) => {
@@ -487,7 +522,7 @@ export async function executeRestore(backup: SiteBackup, userId: string): Promis
       const written = await insertAll(tx, backup);
       await tx.auditLog.create({
         data: {
-          userId,
+          userId: safeAuditUserId,
           action: "DATABASE_RESTORED",
           entityType: "Database",
           entityId: backup.createdAt,

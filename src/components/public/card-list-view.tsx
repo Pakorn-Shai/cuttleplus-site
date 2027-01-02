@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import type { Route } from "next";
 import { Grid2X2, List } from "lucide-react";
 import { useCallback, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -57,28 +59,28 @@ export function CardListView({ items, storageKey = "kh-listing-view" }: { items:
       <div className="library-toolbar">
         <div className="container toolbar-inner">
           <div className="view-toggle" aria-label="รูปแบบการแสดงผล">
-            <button className={view === "card" ? "active" : ""} onClick={() => updateView("card")} aria-label="มุมมองการ์ด"><Grid2X2 size={16} /></button>
-            <button className={view === "list" ? "active" : ""} onClick={() => updateView("list")} aria-label="มุมมองรายการ"><List size={17} /></button>
+            <button type="button" className={view === "card" ? "active" : ""} onClick={() => updateView("card")} aria-label="มุมมองการ์ด" aria-pressed={view === "card"}><Grid2X2 size={16} aria-hidden="true" /></button>
+            <button type="button" className={view === "list" ? "active" : ""} onClick={() => updateView("list")} aria-label="มุมมองรายการ" aria-pressed={view === "list"}><List size={17} aria-hidden="true" /></button>
           </div>
         </div>
       </div>
       {view === "card" ? (
         <div className="category-grid">
           {items.map((item) => (
-            <a href={item.href} className={item.className ?? "category-card"} style={item.style} key={item.key}>
+            <Link href={item.href as Route} className={item.className ?? "category-card"} style={item.style} key={item.key}>
               <span className="category-icon">{item.icon}</span>
               <h3>{item.title}</h3>
               <p>{item.subtitle}</p>
-            </a>
+            </Link>
           ))}
         </div>
       ) : (
         <div className="content-list">
           {items.map((item) => (
-            <a href={item.href} className="knowledge-list-item" style={item.style} key={item.key}>
+            <Link href={item.href as Route} className="knowledge-list-item" style={item.style} key={item.key}>
               <span className="list-icon">{item.icon}</span>
               <span className="list-copy"><h3>{item.title}</h3><p>{item.subtitle}</p></span>
-            </a>
+            </Link>
           ))}
         </div>
       )}

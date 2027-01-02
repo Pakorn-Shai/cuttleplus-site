@@ -14,7 +14,7 @@ export async function GET(request: Request, { params }: Params) {
 
   const { id } = await params;
   const draft = await prisma.content.findFirst({
-    where: { id, deletedAt: null },
+    where: { id, deletedAt: null, agentKeyId: auth.agentKey.id },
     select: {
       id: true,
       title: true,

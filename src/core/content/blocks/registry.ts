@@ -1,4 +1,6 @@
 import type { ContentBlock, StructuredOutput } from "../types";
+import { extractYouTubeId } from "@/core/media/youtube";
+import { sanitizeHref } from "@/lib/safe-url";
 
 interface BlockHandlers<T extends ContentBlock> {
   plainText(block: T): string;
@@ -28,7 +30,7 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
   }),
   heading: defineBlock<Extract<ContentBlock, { type: "heading" }>>({
     plainText: (block) => block.text,
-    safeHtml: (block) => `<h${block.level} id="${escapeAttribute(block.id)}">${escapeText(block.text)}</h${block.level}>`,
+    safeHtml: (block) => `<h${block.level} id="${escapeIdAttribute(block.id)}">${escapeText(block.text)}</h${block.level}>`,
     markdown: (block) => `${"#".repeat(block.level)} ${block.text}`,
   }),
   list: defineBlock<Extract<ContentBlock, { type: "list" }>>({
@@ -54,8 +56,10 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
   image: defineBlock<Extract<ContentBlock, { type: "image" }>>({
     plainText: (block) => `[Image: ${block.alt}]`,
     safeHtml: (block) => {
+      const safeSrc = sanitizeHref(block.src, { allowRelative: true });
+      if (!safeSrc) return block.caption ? `<figure><figcaption>${escapeText(block.caption)}</figcaption></figure>` : "";
       const sizeAttrs = block.width && block.height ? ` width="${block.width}" height="${block.height}"` : "";
-      return `<figure><img src="${escapeAttribute(block.src)}" alt="${escapeAttribute(block.alt)}" loading="lazy"${sizeAttrs}>${block.caption ? `<figcaption>${escapeText(block.caption)}</figcaption>` : ""}</figure>`;
+      return `<figure><img src="${escapeAttribute(safeSrc)}" alt="${escapeAttribute(block.alt)}" loading="lazy"${sizeAttrs}>${block.caption ? `<figcaption>${escapeText(block.caption)}</figcaption>` : ""}</figure>`;
     },
     markdown: (block) => `![${block.alt}](${block.src})${block.caption ? `\n*${block.caption}*` : ""}`,
   }),
@@ -64,11 +68,14 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
     safeHtml: (block) => {
       const caption = block.caption ? `<figcaption>${escapeText(block.caption)}</figcaption>` : "";
       if (block.embedType === "youtube") {
-        const videoId = extractYoutubeId(block.url);
-        if (!videoId) return `<figure><p><a href="${escapeAttribute(block.url)}" rel="noopener noreferrer" target="_blank">${escapeText(block.url)}</a></p>${caption}</figure>`;
-        return `<figure><div class="embed-responsive"><iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="YouTube video player" allow="accelerometer; encrypted-media; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${caption}</figure>`;
+        const videoId = extractYouTubeId(block.url);
+        if (videoId) {
+          return `<figure><div class="embed-responsive"><iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="YouTube video player" allow="accelerometer; encrypted-media; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${caption}</figure>`;
+        }
       }
-      return `<figure><p><a href="${escapeAttribute(block.url)}" rel="noopener noreferrer" target="_blank">${escapeText(block.url)}</a></p>${caption}</figure>`;
+      const safeUrl = sanitizeHref(block.url, { allowRelative: false });
+      if (!safeUrl) return `<figure><p>${escapeText(block.url)}</p>${caption}</figure>`;
+      return `<figure><p><a href="${escapeAttribute(safeUrl)}" rel="noopener noreferrer" target="_blank">${escapeText(safeUrl)}</a></p>${caption}</figure>`;
     },
     markdown: (block) => `[${block.embedType}: ${block.url}](${block.url})${block.caption ? `\n*${block.caption}*` : ""}`,
   }),
@@ -160,12 +167,24 @@ const blockRegistry: Record<ContentBlock["type"], RuntimeBlockDefinition> = {
   // Bookmark and attachment blocks
   bookmark: defineBlock<Extract<ContentBlock, { type: "bookmark" }>>({
     plainText: (block) => `[Bookmark: ${block.title}](${block.url})`,
-    safeHtml: (block) => `<a class="bookmark-card" href="${escapeAttribute(block.url)}" target="_blank" rel="noopener noreferrer">${block.favicon ? `<img src="${escapeAttribute(block.favicon)}" alt="" width="16" height="16" loading="lazy">` : ""}<div><strong>${escapeText(block.title)}</strong>${block.description ? `<span>${escapeText(block.description)}</span>` : ""}</div></a>`,
+    safeHtml: (block) => {
+      const safeUrl = sanitizeHref(block.url, { allowRelative: false });
+      const safeFavicon = sanitizeHref(block.favicon, { allowRelative: true });
+      const iconHtml = safeFavicon ? `<img src="${escapeAttribute(safeFavicon)}" alt="" width="16" height="16" loading="lazy">` : "";
+      const inner = `${iconHtml}<div><strong>${escapeText(block.title)}</strong>${block.description ? `<span>${escapeText(block.description)}</span>` : ""}</div>`;
+      if (!safeUrl) return `<div class="bookmark-card">${inner}</div>`;
+      return `<a class="bookmark-card" href="${escapeAttribute(safeUrl)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+    },
     markdown: (block) => `[${block.title}](${block.url})${block.description ? `\n> ${block.description}` : ""}`,
   }),
   attachment: defineBlock<Extract<ContentBlock, { type: "attachment" }>>({
     plainText: (block) => `[Attachment: ${block.fileName}](${block.url})`,
-    safeHtml: (block) => `<a class="attachment-card" href="${escapeAttribute(block.url)}" target="_blank" rel="noopener noreferrer"><strong>${escapeText(block.fileName)}</strong>${block.fileSize ? `<span>${formatFileSize(block.fileSize)}</span>` : ""}${block.mimeType ? `<span>${escapeText(block.mimeType)}</span>` : ""}</a>`,
+    safeHtml: (block) => {
+      const safeUrl = sanitizeHref(block.url, { allowRelative: true });
+      const inner = `<strong>${escapeText(block.fileName)}</strong>${block.fileSize ? `<span>${formatFileSize(block.fileSize)}</span>` : ""}${block.mimeType ? `<span>${escapeText(block.mimeType)}</span>` : ""}`;
+      if (!safeUrl) return `<div class="attachment-card">${inner}</div>`;
+      return `<a class="attachment-card" href="${escapeAttribute(safeUrl)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+    },
     markdown: (block) => `[${block.fileName}](${block.url})${block.fileSize ? ` (${formatFileSize(block.fileSize)})` : ""}`,
   }),
   "code-output": defineBlock<Extract<ContentBlock, { type: "code-output" }>>({
@@ -292,6 +311,10 @@ function escapeText(value: string) {
 }
 
 function escapeAttribute(value: string) {
+  return escapeHtml(value);
+}
+
+function escapeIdAttribute(value: string) {
   return escapeHtml(value).replace(/\s+/g, "-");
 }
 
@@ -299,15 +322,4 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function extractYoutubeId(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname === "youtu.be") return parsed.pathname.slice(1).split("/")[0] || null;
-    if (parsed.hostname.includes("youtube.com")) return parsed.searchParams.get("v");
-    return null;
-  } catch {
-    return null;
-  }
 }

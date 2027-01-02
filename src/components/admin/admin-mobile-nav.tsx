@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Bot, Boxes, Briefcase, FileText, FolderTree, GraduationCap, Image, Inbox, LayoutDashboard, ListOrdered, Menu, Palette, Settings, Sparkles, Tags, X } from "lucide-react";
+import { BookOpen, Bot, Boxes, Briefcase, FileText, FolderTree, GraduationCap, Image as ImageIcon, Inbox, LayoutDashboard, ListOrdered, Menu, Palette, SearchCheck, Settings, Shield, Sparkles, Tags, X } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -11,16 +11,18 @@ const links = [
   ["คิวตรวจ & Agent", "/admin/agent", Bot],
   ["กล่องรับเข้า", "/admin/inbox", Inbox],
   ["เนื้อหาทั้งหมด", "/admin/content", FileText],
+  ["ตรวจ SEO", "/admin/content/seo-review", SearchCheck],
   ["Learning Hub", "/admin/learning", GraduationCap],
   ["Portfolio & เรซูเม่", "/admin/portfolio", Briefcase],
   ["หมวดหมู่", "/admin/categories", FolderTree],
   ["Series", "/admin/series", ListOrdered],
   ["แท็ก", "/admin/tags", Tags],
   ["ชุดความรู้", "/admin/collections", Boxes],
-  ["คลังสื่อ", "/admin/media", Image],
+  ["คลังสื่อ", "/admin/media", ImageIcon],
   ["AI Workspace", "/admin/ai", Sparkles],
   ["ธีม", "/admin/themes", Palette],
   ["ตั้งค่าเว็บไซต์", "/admin/settings", Settings],
+  ["Audit Log", "/admin/audit", Shield],
 ] as const;
 
 export function AdminMobileNav() {

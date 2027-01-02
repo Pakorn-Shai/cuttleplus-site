@@ -183,6 +183,8 @@ export async function reviewAction(formData: FormData) {
 
   revalidatePath("/");
   revalidatePath("/knowledge");
+  revalidatePath(`/knowledge/${existing.slug}`);
+  revalidatePath("/rss.xml");
   revalidatePath("/sitemap.xml");
   revalidatePath("/llms.txt");
   revalidatePath("/admin");

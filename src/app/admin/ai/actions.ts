@@ -83,7 +83,32 @@ export async function restoreSuggestionAction(formData: FormData) {
   if (typeof suggestionId !== "string") return;
   const suggestion = await prisma.aISuggestion.findUnique({ where: { id: suggestionId } });
   if (!suggestion || suggestion.status !== "PENDING") return;
-  await prisma.aISuggestion.update({ where: { id: suggestionId }, data: { suggestedJson: suggestion.originalJson as Prisma.InputJsonValue } });
+
+  const existingSuggested = readabilitySuggestionSchema.safeParse(suggestion.suggestedJson);
+  const original = suggestion.originalJson as { title?: string; excerpt?: string; blocks?: Array<Record<string, unknown>> } | null;
+  if (!existingSuggested.success || !original || typeof original.title !== "string") return;
+
+  const origBlocks = new Map((original.blocks ?? []).map((b) => [String(b.id), b]));
+  const restoredSuggested = {
+    ...existingSuggested.data,
+    title: original.title,
+    excerpt: original.excerpt ?? "",
+    changes: existingSuggested.data.changes.map((change) => {
+      const orig = origBlocks.get(change.blockId);
+      if (!orig) return change;
+      return {
+        ...change,
+        replacementText: typeof orig.text === "string" ? orig.text : null,
+        replacementTitle: typeof orig.title === "string" ? orig.title : null,
+        replacementItems: Array.isArray(orig.items) ? orig.items.filter((i): i is string => typeof i === "string") : null,
+      };
+    }),
+  };
+
+  await prisma.aISuggestion.update({
+    where: { id: suggestionId },
+    data: { suggestedJson: restoredSuggested as unknown as Prisma.InputJsonValue },
+  });
   await prisma.auditLog.create({ data: { userId: owner.id, action: "AI_SUGGESTION_RESTORED", entityType: "AISuggestion", entityId: suggestionId } });
   revalidatePath("/admin/ai");
   redirect("/admin/ai?restored=1" as Route);

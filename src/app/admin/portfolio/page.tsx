@@ -1,6 +1,6 @@
 import type { Route } from "next";
 import Link from "next/link";
-import { Briefcase, Trash2 } from "lucide-react";
+import { Briefcase, Pencil, Trash2 } from "lucide-react";
 import { ConfirmButton } from "@/components/admin/confirm-button";
 import { getPortfolioProfile } from "@/core/portfolio/service";
 import { prisma } from "@/lib/prisma";
@@ -10,6 +10,7 @@ const notices: Record<string, { tone: "success" | "error"; text: string }> = {
   profile_saved: { tone: "success", text: "บันทึกข้อมูลโปรไฟล์ เรซูเม่ และรูปพื้นหลัง Portfolio เรียบร้อยแล้ว" },
   project_saved: { tone: "success", text: "บันทึกผลงาน Portfolio เรียบร้อยแล้ว" },
   deleted: { tone: "success", text: "ลบผลงานแล้ว" },
+  duplicate: { tone: "error", text: "Slug ผลงานนี้ถูกใช้งานแล้ว กรุณาระบุชื่อหรือ Slug อื่น" },
   invalid_json: { tone: "error", text: "รูปแบบ JSON ของประสบการณ์/ทักษะ/การศึกษาไม่ถูกต้อง กรุณาตรวจสอบเครื่องหมายคำพูดและ comma" },
   invalid: { tone: "error", text: "ข้อมูลไม่ถูกต้องหรือไม่ครบถ้วน" },
 };
@@ -36,7 +37,7 @@ export default async function AdminPortfolioPage({ searchParams }: { searchParam
       <header className="admin-page-head">
         <div>
           <h2><Briefcase size={20} style={{ verticalAlign: "middle", marginRight: 6 }} /> จัดการ Portfolio &amp; เรซูเม่</h2>
-          <p>ตั้งค่าข้อมูลเรซูเม่ รูปภาพพื้นหลังขนาดใหญ่ที่เปลี่ยนตามการเลื่อนเมาส์ และผลงานคัดสรร</p>
+          <p>ตั้งค่าข้อมูลเรซูเม่ รูปภาพพื้นหลังขนาดใหญ่ที่เปลี่ยนตามการเลื่อนเมาส์ และเพิ่ม/แก้ไขผลงานคัดสรร</p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <Link className="secondary-button" href={"/portfolio" as Route}>ดูหน้า Portfolio</Link>
@@ -109,11 +110,13 @@ export default async function AdminPortfolioPage({ searchParams }: { searchParam
             </select>
           </label>
           <label>การมองเห็น<select name="visibility" defaultValue="PUBLIC"><option value="PUBLIC">Public</option><option value="UNLISTED">Unlisted</option><option value="PRIVATE">Private</option></select></label>
+          <label>ลำดับแสดงผล<input name="sortOrder" type="number" defaultValue={0} min={0} max={9999} /></label>
           <label className="wide">คำอธิบายสั้น (Summary)<textarea name="summary" required rows={2} maxLength={600} /></label>
           <label className="wide">โจทย์และเป้าหมาย (Problem / Objective)<textarea name="problem" rows={3} maxLength={2000} /></label>
           <label className="wide">ฟีเจอร์หลัก (บรรทัดละ 1 ข้อ)<textarea name="features" rows={3} placeholder={"Dashboard สรุปยอดขายแบบเรียลไทม์\nส่งแจ้งเตือนอัตโนมัติ"} /></label>
           <label className="wide">เทคโนโลยีที่ใช้ (คั่นด้วย comma)<input name="technologies" placeholder="Power BI, SQL Server, Python, Next.js" /></label>
           <label>รูปปก (Cover URL)<input name="coverUrl" placeholder="https://..." /></label>
+          <label>วิดีโอเดโม (YouTube / URL)<input name="videoUrl" placeholder="https://www.youtube.com/watch?v=..." /></label>
           <label>Live Demo URL<input name="demoUrl" placeholder="https://..." /></label>
           <label>Source Code URL<input name="repoUrl" placeholder="https://github.com/..." /></label>
           <label className="checkbox-inline"><input type="checkbox" name="featured" /> ปักหมุดเป็นผลงานเด่น</label>
@@ -124,21 +127,73 @@ export default async function AdminPortfolioPage({ searchParams }: { searchParam
       {/* Existing Projects */}
       <section className="taxonomy-list">
         {projects.map((p) => (
-          <div className="taxonomy-card" key={p.id} style={{ padding: 16, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-            <div>
-              <strong>{p.title}</strong> <span className="pill">{p.category}</span> <span className="pill">{p.status}</span>
-              <p className="muted" style={{ margin: "6px 0 0", fontSize: ".85rem" }}>{p.summary}</p>
-            </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <Link className="secondary-button" href={`/portfolio/projects/${p.slug}` as Route}>เปิดดู</Link>
-              <form action={deletePortfolioProjectAction}>
+          <details className="taxonomy-card" key={p.id}>
+            <summary style={{ padding: 16 }}>
+              <div style={{ flex: 1 }}>
+                <strong>{p.title}</strong>{" "}
+                <span className="pill">{p.category}</span>{" "}
+                <span className="pill">{p.status}</span>{" "}
+                <span className={`status-badge ${p.visibility.toLowerCase()}`}>{p.visibility.toLowerCase()}</span>
+                {p.featured && <span className="pill" style={{ marginLeft: 6 }}>Featured</span>}
+                <p className="muted" style={{ margin: "6px 0 0", fontSize: ".85rem" }}>{p.summary}</p>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <span className="text-link" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <Pencil size={13} /> แก้ไข
+                </span>
+                <Link className="secondary-button" href={`/portfolio/projects/${p.slug}` as Route}>เปิดดู</Link>
+              </div>
+            </summary>
+            <div className="panel-body">
+              <form action={savePortfolioProjectAction} className="taxonomy-form">
                 <input type="hidden" name="id" value={p.id} />
-                <ConfirmButton className="icon-button" type="submit" aria-label="ลบผลงาน" message={`ลบผลงาน "${p.title}"?`}>
-                  <Trash2 size={14} />
+                <label>ชื่อโปรเจกต์<input name="title" defaultValue={p.title} required maxLength={180} /></label>
+                <label>Slug<input name="slug" defaultValue={p.slug} maxLength={180} /></label>
+                <label>
+                  หมวดหมู่ผลงาน
+                  <select name="category" defaultValue={p.category}>
+                    {!PROJECT_CATEGORIES.includes(p.category) && <option value={p.category}>{p.category}</option>}
+                    {PROJECT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </label>
+                <label>บทบาท (Role)<input name="role" defaultValue={p.role ?? ""} maxLength={140} /></label>
+                <label>
+                  สถานะ
+                  <select name="status" defaultValue={p.status}>
+                    <option value="COMPLETED">เสร็จสมบูรณ์ (Completed)</option>
+                    <option value="IN_PROGRESS">กำลังพัฒนา (In Progress)</option>
+                    <option value="PROTOTYPE">Prototype</option>
+                    <option value="ARCHIVED">Archived</option>
+                  </select>
+                </label>
+                <label>
+                  การมองเห็น
+                  <select name="visibility" defaultValue={p.visibility}>
+                    <option value="PUBLIC">Public</option>
+                    <option value="UNLISTED">Unlisted</option>
+                    <option value="PRIVATE">Private</option>
+                  </select>
+                </label>
+                <label>ลำดับแสดงผล<input name="sortOrder" type="number" defaultValue={p.sortOrder} min={0} max={9999} /></label>
+                <label className="wide">คำอธิบายสั้น (Summary)<textarea name="summary" defaultValue={p.summary} required rows={2} maxLength={600} /></label>
+                <label className="wide">โจทย์และเป้าหมาย<textarea name="problem" defaultValue={p.problem ?? ""} rows={3} maxLength={2000} /></label>
+                <label className="wide">ฟีเจอร์หลัก (บรรทัดละ 1 ข้อ)<textarea name="features" defaultValue={p.features.join("\n")} rows={3} /></label>
+                <label className="wide">เทคโนโลยีที่ใช้ (คั่นด้วย comma)<input name="technologies" defaultValue={p.technologies.join(", ")} /></label>
+                <label>รูปปก (Cover URL)<input name="coverUrl" defaultValue={p.coverUrl ?? ""} /></label>
+                <label>วิดีโอเดโม (YouTube / URL)<input name="videoUrl" defaultValue={p.videoUrl ?? ""} /></label>
+                <label>Live Demo URL<input name="demoUrl" defaultValue={p.demoUrl ?? ""} /></label>
+                <label>Source Code URL<input name="repoUrl" defaultValue={p.repoUrl ?? ""} /></label>
+                <label className="checkbox-inline"><input type="checkbox" name="featured" defaultChecked={p.featured} /> ปักหมุดเป็นผลงานเด่น</label>
+                <button className="primary-button" type="submit">บันทึกการแก้ไขผลงาน</button>
+              </form>
+              <form action={deletePortfolioProjectAction} style={{ marginTop: 12 }}>
+                <input type="hidden" name="id" value={p.id} />
+                <ConfirmButton className="danger-button" type="submit" message={`ลบผลงาน "${p.title}"?`}>
+                  <Trash2 size={14} /> ลบผลงานนี้
                 </ConfirmButton>
               </form>
             </div>
-          </div>
+          </details>
         ))}
       </section>
     </main>

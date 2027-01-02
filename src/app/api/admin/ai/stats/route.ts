@@ -9,7 +9,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [totals, byStatus, byModel, recentFailures, dailyUsage, settings] = await Promise.all([
+  const [totals, byStatus, byModel, recentFailures, dailyRows, settings] = await Promise.all([
     prisma.aIJob.aggregate({
       _count: { id: true },
       _sum: { inputTokens: true, outputTokens: true, estimatedCost: true },
@@ -30,12 +30,18 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       take: 20,
     }),
-    prisma.aIJob.groupBy({
-      by: ["createdAt"],
-      _count: { id: true },
-      _sum: { inputTokens: true, outputTokens: true, estimatedCost: true },
-      orderBy: { createdAt: "asc" },
-    }),
+    prisma.$queryRaw<Array<{ day: string; jobs: bigint; inputTokens: bigint; outputTokens: bigint; cost: number }>>`
+      SELECT
+        TO_CHAR("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+        COUNT(*)::bigint AS jobs,
+        COALESCE(SUM("inputTokens"), 0)::bigint AS "inputTokens",
+        COALESCE(SUM("outputTokens"), 0)::bigint AS "outputTokens",
+        COALESCE(SUM("estimatedCost"), 0)::double precision AS cost
+      FROM "AIJob"
+      WHERE "createdAt" >= NOW() - INTERVAL '90 days'
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `,
     getSiteSettings(),
   ]);
 
@@ -45,20 +51,13 @@ export async function GET() {
   const failedJobs = statusMap.FAILED ?? 0;
   const successRate = totalJobs > 0 ? ((completedJobs / totalJobs) * 100).toFixed(1) : "0.0";
 
-  // Aggregate daily usage into date-keyed map
-  const dailyMap = new Map<string, { jobs: number; inputTokens: number; outputTokens: number; cost: number }>();
-  for (const day of dailyUsage) {
-    const dateKey = day.createdAt.toISOString().slice(0, 10);
-    const existing = dailyMap.get(dateKey) ?? { jobs: 0, inputTokens: 0, outputTokens: 0, cost: 0 };
-    existing.jobs += day._count.id;
-    existing.inputTokens += day._sum.inputTokens ?? 0;
-    existing.outputTokens += day._sum.outputTokens ?? 0;
-    existing.cost += Number(day._sum.estimatedCost ?? 0);
-    dailyMap.set(dateKey, existing);
-  }
-  const daily = Array.from(dailyMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, data]) => ({ date, ...data }));
+  const daily = dailyRows.map((row) => ({
+    date: row.day,
+    jobs: Number(row.jobs),
+    inputTokens: Number(row.inputTokens),
+    outputTokens: Number(row.outputTokens),
+    cost: Number(row.cost),
+  }));
 
   const monthlyBudget = settings.aiMonthlyBudgetUsd;
   const usageThisMonth = settings.aiUsageThisMonthUsd;

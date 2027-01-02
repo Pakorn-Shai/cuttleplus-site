@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { KnowledgeCard } from "@/components/public/knowledge-card";
 import { SketchToRealityHome } from "@/components/public/sketch-to-reality-home";
@@ -5,24 +6,37 @@ import { contentRepository } from "@/core/content/repository";
 import { getSiteSettings } from "@/core/site/settings";
 import { prisma } from "@/lib/prisma";
 
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSiteSettings();
+  return {
+    title: { absolute: settings.defaultMetaTitle.trim() || settings.siteName },
+    description: settings.defaultMetaDescription.trim() || settings.siteDescription,
+    alternates: { canonical: "/" },
+  };
+}
+
 export default async function HomePage() {
   const [contents, categories, seriesList, settings, lessonCount, projectCount] = await Promise.all([
     contentRepository.listPublic(),
     contentRepository.listCategories(),
     contentRepository.listPublicSeries(),
     getSiteSettings(),
-    prisma.learningLesson.count({ where: { status: "PUBLISHED", visibility: "PUBLIC" } }).catch(() => 0),
+    prisma.learningLesson
+      .count({ where: { status: "PUBLISHED", visibility: "PUBLIC", subject: { visibility: "PUBLIC" } } })
+      .catch(() => 0),
     prisma.portfolioProject.count({ where: { visibility: "PUBLIC" } }).catch(() => 0),
   ]);
 
   const categoryCounts = new Map(
     categories.map((category) => [category.slug, contents.filter((item) => item.category.slug === category.slug).length]),
   );
-  const heroCategories = categories.map((category) => ({
-    name: category.name,
-    slug: category.slug,
-    count: categoryCounts.get(category.slug) ?? 0,
-  }));
+  const heroCategories = categories
+    .map((category) => ({
+      name: category.name,
+      slug: category.slug,
+      count: categoryCounts.get(category.slug) ?? 0,
+    }))
+    .filter((category) => category.count > 0);
 
   return (
     <>

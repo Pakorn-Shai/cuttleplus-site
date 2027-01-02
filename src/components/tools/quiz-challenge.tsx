@@ -1,7 +1,7 @@
 "use client";
 
 import { Play, RotateCcw, Timer, Trophy } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   applyAnswerRule,
   QUIZ_CATEGORIES,
@@ -15,21 +15,55 @@ import {
 } from "@/core/tools/quiz-engine";
 
 const LEADERBOARD_KEY = "kh-quiz-leaderboard-v1";
+const LEADERBOARD_EVENT = "kh-quiz-leaderboard-change";
 
-function loadLeaderboard(): LeaderboardEntry[] {
-  if (typeof window === "undefined") return [];
+function subscribeLeaderboard(cb: () => void) {
+  window.addEventListener("storage", cb);
+  window.addEventListener(LEADERBOARD_EVENT, cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener(LEADERBOARD_EVENT, cb);
+  };
+}
+
+function getLeaderboardRaw(): string {
+  if (typeof window === "undefined") return "[]";
   try {
-    const raw = window.localStorage.getItem(LEADERBOARD_KEY);
-    return raw ? (JSON.parse(raw) as LeaderboardEntry[]) : [];
+    return window.localStorage.getItem(LEADERBOARD_KEY) || "[]";
+  } catch {
+    return "[]";
+  }
+}
+
+function parseLeaderboard(raw: string): LeaderboardEntry[] {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LeaderboardEntry[]) : [];
   } catch {
     return [];
   }
 }
 
-function saveLeaderboard(entries: LeaderboardEntry[]) {
+function saveLeaderboardPerBucket(entries: LeaderboardEntry[]) {
   try {
-    window.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(entries.slice(0, 50)));
-  } catch {}
+    // Keep up to 15 entries per (category, level) bucket so one bucket never evicts another
+    const byBucket = new Map<string, LeaderboardEntry[]>();
+    for (const entry of entries) {
+      const key = `${entry.category}:${entry.level}`;
+      const list = byBucket.get(key) ?? [];
+      list.push(entry);
+      byBucket.set(key, list);
+    }
+    const trimmed: LeaderboardEntry[] = [];
+    for (const list of byBucket.values()) {
+      list.sort((a, b) => Number(b.won) - Number(a.won) || b.score - a.score || a.elapsedSec - b.elapsedSec);
+      trimmed.push(...list.slice(0, 15));
+    }
+    window.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(trimmed));
+    window.dispatchEvent(new Event(LEADERBOARD_EVENT));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function QuizChallenge() {
@@ -43,89 +77,130 @@ export function QuizChallenge() {
   const [bestStreak, setBestStreak] = useState(0);
   const [timeLeft, setTimeLeft] = useState<number>(QUIZ_RULES.roundDurationSec);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [won, setWon] = useState(false);
+  const [endReason, setEndReason] = useState<"won" | "timeout" | "exhausted">("timeout");
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => loadLeaderboard());
 
+  const rawBoard = useSyncExternalStore(subscribeLeaderboard, getLeaderboardRaw, () => "[]");
+  const leaderboard = parseLeaderboard(rawBoard);
+
+  const scoreRef = useRef(0);
+  const bestStreakRef = useRef(0);
+  const finishedRef = useRef(false);
+
+  const finishRound = useCallback(
+    (finalScore: number, finalBestStreak: number, finalElapsed: number, reason: "won" | "timeout" | "exhausted") => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      const didWin = reason === "won";
+      setEndReason(reason);
+      setElapsedSec(finalElapsed);
+      setPhase("finished");
+
+      const entry: LeaderboardEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        playerName: playerName.trim() || "ผู้เล่นไม่ระบุชื่อ",
+        category,
+        level,
+        score: Math.max(finalScore, finalBestStreak),
+        elapsedSec: finalElapsed,
+        won: didWin,
+        createdAt: new Date().toISOString().slice(0, 10),
+      };
+      const nextBoard = [...parseLeaderboard(getLeaderboardRaw()), entry];
+      saveLeaderboardPerBucket(nextBoard);
+    },
+    [category, level, playerName],
+  );
+
+  // Pure countdown interval (no side effects inside state updaters)
   useEffect(() => {
     if (phase !== "playing") return;
     const id = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          finishRound(score, QUIZ_RULES.roundDurationSec, false);
-          return 0;
-        }
-        return prev - 1;
-      });
-      setElapsedSec((prev) => prev + 1);
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+      setElapsedSec((prev) => Math.min(QUIZ_RULES.roundDurationSec, prev + 1));
     }, 1000);
     return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  function finishRound(finalScore: number, finalElapsed: number, didWin: boolean) {
-    setWon(didWin);
-    setElapsedSec(finalElapsed);
-    setPhase("finished");
-    const entry: LeaderboardEntry = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      playerName: playerName.trim() || "ผู้เล่นไม่ระบุชื่อ",
-      category,
-      level,
-      score: Math.max(finalScore, bestStreak),
-      elapsedSec: finalElapsed,
-      won: didWin,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    const nextBoard = [...loadLeaderboard(), entry].sort(
-      (a, b) => Number(b.won) - Number(a.won) || b.score - a.score || a.elapsedSec - b.elapsedSec,
-    );
-    saveLeaderboard(nextBoard);
-    setLeaderboard(nextBoard);
-  }
+  // Handle timeout cleanly in an effect using latest refs
+  useEffect(() => {
+    if (phase === "playing" && timeLeft === 0) {
+      finishRound(scoreRef.current, bestStreakRef.current, QUIZ_RULES.roundDurationSec, "timeout");
+    }
+  }, [phase, timeLeft, finishRound]);
 
   function startRound() {
     const deck = selectRoundQuestions(category, level);
+    if (deck.length === 0) return;
+    finishedRef.current = false;
+    scoreRef.current = 0;
+    bestStreakRef.current = 0;
     setQuestions(deck);
     setQIdx(0);
     setScore(0);
     setBestStreak(0);
     setTimeLeft(QUIZ_RULES.roundDurationSec);
     setElapsedSec(0);
-    setWon(false);
+    setEndReason("timeout");
     setFeedback(null);
     setPhase("playing");
   }
 
-  function answer(choiceIndex: number) {
-    const current = questions[qIdx];
-    if (!current || phase !== "playing") return;
-    const isCorrect = choiceIndex === current.correctIndex;
-    const { nextScore, won: reachedTarget } = applyAnswerRule(score, isCorrect);
-    setScore(nextScore);
-    if (nextScore > bestStreak) setBestStreak(nextScore);
-    setFeedback({
-      ok: isCorrect,
-      text: isCorrect
-        ? `ถูกต้อง! (+1 คะแนน) — ${current.explanation}`
-        : `ผิด! คะแนนถูกรีเซ็ตเป็น 0 — คำตอบที่ถูกคือ "${current.choices[current.correctIndex]}"`,
-    });
+  const answer = useCallback(
+    (choiceIndex: number) => {
+      const current = questions[qIdx];
+      if (!current || phase !== "playing" || finishedRef.current) return;
+      const isCorrect = choiceIndex === current.correctIndex;
+      const { nextScore, won: reachedTarget } = applyAnswerRule(scoreRef.current, isCorrect);
+      scoreRef.current = nextScore;
+      const nextBest = Math.max(bestStreakRef.current, nextScore);
+      bestStreakRef.current = nextBest;
 
-    if (reachedTarget) {
-      finishRound(nextScore, Math.max(1, QUIZ_RULES.roundDurationSec - timeLeft), true);
-      return;
+      setScore(nextScore);
+      setBestStreak(nextBest);
+      setFeedback({
+        ok: isCorrect,
+        text: isCorrect
+          ? `ถูกต้อง! (+1 คะแนน) — ${current.explanation}`
+          : `ผิด! คะแนนถูกรีเซ็ตเป็น 0 — คำตอบที่ถูกคือ "${current.choices[current.correctIndex]}"`,
+      });
+
+      const usedSec = Math.max(1, QUIZ_RULES.roundDurationSec - timeLeft);
+      if (reachedTarget) {
+        finishRound(nextScore, nextBest, usedSec, "won");
+        return;
+      }
+
+      if (qIdx + 1 >= questions.length) {
+        finishRound(nextScore, nextBest, usedSec, "exhausted");
+        return;
+      }
+      setQIdx((prev) => prev + 1);
+    },
+    [finishRound, phase, qIdx, questions, timeLeft],
+  );
+
+  // Keyboard shortcuts 1-4 for fast play
+  useEffect(() => {
+    if (phase !== "playing") return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const idx = ["1", "2", "3", "4"].indexOf(e.key);
+      if (idx >= 0) {
+        e.preventDefault();
+        answer(idx);
+      }
     }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase, answer]);
 
-    if (qIdx + 1 >= questions.length) {
-      finishRound(nextScore, Math.max(1, QUIZ_RULES.roundDurationSec - timeLeft), false);
-      return;
-    }
-    setQIdx((prev) => prev + 1);
-  }
-
-  const filteredBoard = leaderboard.filter((e) => e.category === category && e.level === level).slice(0, 10);
+  const filteredBoard = leaderboard
+    .filter((e) => e.category === category && e.level === level)
+    .sort((a, b) => Number(b.won) - Number(a.won) || b.score - a.score || a.elapsedSec - b.elapsedSec)
+    .slice(0, 10);
   const currentQuestion = questions[qIdx];
+  const won = endReason === "won";
 
   return (
     <div className="tool-workspace">
@@ -133,28 +208,28 @@ export function QuizChallenge() {
         <section className="quiz-card">
           <h2>ตั้งค่าก่อนเริ่มรอบ</h2>
           <p className="muted">
-            กติกา: เวลา 60 วินาที · ตอบถูก +1 คะแนน · ตอบผิดคะแนนรีเซ็ตเป็น 0 แล้วเล่นต่อ · ครบ 10 คะแนนจบรอบทันที (คำถามไม่ซ้ำในรอบเดียว)
+            กติกา: เวลา 60 วินาที · ตอบถูก +1 คะแนน · ตอบผิดคะแนนรีเซ็ตเป็น 0 แล้วเล่นต่อ · ครบ 10 คะแนนจบรอบทันที (กดปุ่ม 1–4 บนคีย์บอร์ดเพื่อตอบเร็วได้)
           </p>
           <div className="quiz-setup-grid">
-            <label>
+            <label htmlFor="quiz-category">
               หมวดคำถาม
-              <select value={category} onChange={(e) => setCategory(e.target.value as QuizCategory)}>
+              <select id="quiz-category" value={category} onChange={(e) => setCategory(e.target.value as QuizCategory)}>
                 {QUIZ_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             </label>
-            <label>
+            <label htmlFor="quiz-level">
               ระดับความยาก
-              <select value={level} onChange={(e) => setLevel(e.target.value as QuizLevel)}>
+              <select id="quiz-level" value={level} onChange={(e) => setLevel(e.target.value as QuizLevel)}>
                 {QUIZ_LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
               </select>
             </label>
-            <label>
+            <label htmlFor="quiz-player">
               ชื่อผู้เล่น (ไม่บังคับ)
-              <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} maxLength={40} placeholder="เว้นว่างเพื่อเล่นแบบไม่ระบุชื่อ" />
+              <input id="quiz-player" value={playerName} onChange={(e) => setPlayerName(e.target.value)} maxLength={40} placeholder="เว้นว่างเพื่อเล่นแบบไม่ระบุชื่อ" />
             </label>
           </div>
           <button type="button" className="primary-button" onClick={startRound} style={{ marginTop: 18 }}>
-            <Play size={16} /> เริ่มเกม (60 วินาที)
+            <Play size={16} aria-hidden="true" /> เริ่มเกม (60 วินาที)
           </button>
         </section>
       )}
@@ -162,14 +237,19 @@ export function QuizChallenge() {
       {phase === "playing" && currentQuestion && (
         <section className="quiz-card">
           <div className="quiz-hud">
-            <span className="pill"><Timer size={14} /> เหลือ {timeLeft} วินาที</span>
-            <span className="pill"><Trophy size={14} /> คะแนน {score} / {QUIZ_RULES.targetScore}</span>
+            <span className="pill"><Timer size={14} aria-hidden="true" /> เหลือ {timeLeft} วินาที</span>
+            <span className="pill"><Trophy size={14} aria-hidden="true" /> คะแนน {score} / {QUIZ_RULES.targetScore}</span>
             <span className="pill">ข้อที่ {qIdx + 1}/{questions.length}</span>
           </div>
           <h2 className="quiz-prompt">{currentQuestion.prompt}</h2>
           <div className="quiz-choices">
             {currentQuestion.choices.map((choice, idx) => (
-              <button type="button" key={choice} className="quiz-choice-btn" onClick={() => answer(idx)}>
+              <button
+                type="button"
+                key={`${currentQuestion.id}-${idx}`}
+                className="quiz-choice-btn"
+                onClick={() => answer(idx)}
+              >
                 <span className="choice-letter">{String.fromCharCode(65 + idx)}</span>
                 <span>{choice}</span>
               </button>
@@ -185,26 +265,41 @@ export function QuizChallenge() {
 
       {phase === "finished" && (
         <section className="quiz-card">
-          <span className="eyebrow">{won ? "VICTORY · ครบ 10 คะแนน!" : "หมดเวลา / จบชุดคำถาม"}</span>
-          <h2>{won ? `ยอดเยี่ยม! ผ่าน ${QUIZ_RULES.targetScore} ข้อใน ${elapsedSec} วินาที` : `คะแนนจบเกม: ${score} (สูงสุดในรอบ: ${bestStreak})`}</h2>
+          <span className="eyebrow">
+            {won ? "VICTORY · ครบ 10 คะแนน!" : endReason === "exhausted" ? "จบชุดคำถาม" : "หมดเวลา 60 วินาที"}
+          </span>
+          <h2>
+            {won
+              ? `ยอดเยี่ยม! ผ่าน ${QUIZ_RULES.targetScore} ข้อใน ${elapsedSec} วินาที`
+              : `คะแนนจบเกม: ${score} (ต่อเนื่องสูงสุดในรอบ: ${bestStreak})`}
+          </h2>
           <p className="muted">บันทึกผลลงตารางอันดับในเบราว์เซอร์เรียบร้อยแล้ว</p>
           <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-            <button type="button" className="primary-button" onClick={startRound}><RotateCcw size={15} /> เล่นรอบใหม่</button>
-            <button type="button" className="secondary-button" onClick={() => setPhase("setup")}>เปลี่ยนหมวด / ระดับ</button>
+            <button type="button" className="primary-button" onClick={startRound}>
+              <RotateCcw size={15} aria-hidden="true" /> เล่นรอบใหม่
+            </button>
+            <button type="button" className="secondary-button" onClick={() => setPhase("setup")}>
+              เปลี่ยนหมวด / ระดับ
+            </button>
           </div>
         </section>
       )}
 
-      {/* Leaderboard for selected Category + Level */}
       <section className="quiz-leaderboard">
-        <h3><Trophy size={16} /> ตารางอันดับ ({QUIZ_CATEGORIES.find((c) => c.id === category)?.label} · {level})</h3>
+        <h3><Trophy size={16} aria-hidden="true" /> ตารางอันดับ ({QUIZ_CATEGORIES.find((c) => c.id === category)?.label} · {level})</h3>
         {filteredBoard.length === 0 ? (
           <p className="muted">ยังไม่มีสถิติในหมวดและระดับนี้ — เล่นรอบแรกเพื่อบันทึกสถิติ!</p>
         ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
+          <div className="article-table-wrap" role="region" aria-label="ตารางอันดับคะแนน" tabIndex={0}>
+            <table className="article-table">
               <thead>
-                <tr><th>#</th><th>ผู้เล่น</th><th>คะแนน</th><th>เวลา</th><th>สถานะ</th></tr>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">ผู้เล่น</th>
+                  <th scope="col">คะแนนสูงสุด</th>
+                  <th scope="col">เวลา</th>
+                  <th scope="col">สถานะ</th>
+                </tr>
               </thead>
               <tbody>
                 {filteredBoard.map((row, idx) => (
@@ -213,7 +308,7 @@ export function QuizChallenge() {
                     <td><strong>{row.playerName}</strong></td>
                     <td>{row.score} / {QUIZ_RULES.targetScore}</td>
                     <td>{row.elapsedSec} วินาที</td>
-                    <td>{row.won ? "ชนะครบ 10" : "หมดเวลา"}</td>
+                    <td>{row.won ? "ชนะครบ 10" : row.elapsedSec >= QUIZ_RULES.roundDurationSec ? "หมดเวลา" : "จบชุดคำถาม"}</td>
                   </tr>
                 ))}
               </tbody>

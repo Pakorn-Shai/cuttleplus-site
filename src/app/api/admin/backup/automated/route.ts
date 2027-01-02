@@ -1,41 +1,36 @@
+import { timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { createSiteBackup, serializeSiteBackup } from "@/core/backup/service";
 import { getOwnerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
+import { consumeRateLimit } from "@/lib/rate-limit";
+import { hasTrustedOrigin } from "@/lib/request-security";
 
-// Scheduler secret must match SCHEDULER_SECRET env var, same as scheduled-publish.
-// If not configured, only owner session can trigger automated backups.
-function isAuthorized(request: NextRequest): boolean {
-  const bearer = request.headers.get("authorization");
-  const secret = process.env.SCHEDULER_SECRET;
-  if (secret && bearer) {
-    const token = bearer.startsWith("Bearer ") ? bearer.slice(7) : bearer;
-    // Timing-safe comparison
-    let mismatch = 0;
-    const tokenBuf = Buffer.from(token);
-    const secretBuf = Buffer.from(secret);
-    const len = Math.max(tokenBuf.length, secretBuf.length);
-    for (let i = 0; i < len; i++) {
-      mismatch |= (tokenBuf[i] ?? 0) ^ (secretBuf[i] ?? 0);
-    }
-    return mismatch === 0;
-  }
-  return false;
+function tokenMatches(supplied: string, expected: string): boolean {
+  const suppliedBuf = Buffer.from(supplied);
+  const expectedBuf = Buffer.from(expected);
+  return suppliedBuf.length === expectedBuf.length && timingSafeEqual(suppliedBuf, expectedBuf);
 }
 
-// S3-compatible upload helper using @aws-sdk/client-s3
-async function uploadToS3(
-  bucket: string,
-  key: string,
-  body: string,
-): Promise<void> {
+function isAuthorizedByBearer(request: NextRequest): boolean {
+  const authorization = request.headers.get("authorization") ?? "";
+  if (!authorization.startsWith("Bearer ")) return false;
+  const token = authorization.slice("Bearer ".length).trim();
+  if (!token) return false;
+  const validSecrets = [process.env.CRON_SECRET, process.env.SCHEDULER_SECRET].filter(
+    (s): s is string => typeof s === "string" && s.length >= 16,
+  );
+  return validSecrets.some((secret) => tokenMatches(token, secret));
+}
+
+async function uploadToS3(bucket: string, key: string, body: string): Promise<void> {
   const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
-  const endpoint = process.env.S3_ENDPOINT;
-  const region = process.env.S3_REGION ?? "us-east-1";
-  const accessKeyId = process.env.S3_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY;
-  const forcePathStyle = process.env.S3_FORCE_PATH_STYLE === "true";
+  const endpoint = process.env.STORAGE_ENDPOINT || process.env.S3_ENDPOINT;
+  const region = process.env.STORAGE_REGION || process.env.S3_REGION || "auto";
+  const accessKeyId = process.env.STORAGE_ACCESS_KEY_ID || process.env.S3_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.STORAGE_SECRET_ACCESS_KEY || process.env.S3_SECRET_ACCESS_KEY;
+  const forcePathStyle = (process.env.STORAGE_FORCE_PATH_STYLE || process.env.S3_FORCE_PATH_STYLE) === "true";
 
   if (!accessKeyId || !secretAccessKey) {
     throw new Error("S3 credentials not configured");
@@ -56,7 +51,7 @@ async function uploadToS3(
       ContentType: "application/json",
       Metadata: {
         "backup-format": "knowledge-hub-backup",
-        "backup-version": "1",
+        "backup-version": "2",
         "created-at": new Date().toISOString(),
       },
     }),
@@ -64,9 +59,22 @@ async function uploadToS3(
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getOwnerSession();
-  if (!session && !isAuthorized(request)) {
+  const authorizedByToken = isAuthorizedByBearer(request);
+  const session = authorizedByToken ? null : await getOwnerSession();
+
+  if (!session && !authorizedByToken) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (session && !authorizedByToken && !hasTrustedOrigin(request)) {
+    return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
+  }
+
+  const rateLimit = await consumeRateLimit("automated-backup", session?.id ?? "backup-cron", 6, 3600);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many backup requests" },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfter) } },
+    );
   }
 
   const startTime = Date.now();
@@ -77,37 +85,24 @@ export async function POST(request: NextRequest) {
 
     const timestamp = backup.createdAt.slice(0, 19).replace(/:/g, "-");
     const filename = `knowledge-hub-backup-${timestamp}.json`;
-    const recordCount = Object.values(backup.counts).reduce(
-      (sum, c) => sum + c,
-      0,
-    );
+    const recordCount = Object.values(backup.counts).reduce((sum, c) => sum + c, 0);
 
-    // Upload to S3 if configured
-    const backupBucket = process.env.BACKUP_S3_BUCKET;
+    const backupBucket = process.env.BACKUP_S3_BUCKET || process.env.STORAGE_BUCKET;
     const backupPrefix = process.env.BACKUP_S3_PREFIX ?? "backups/";
     let s3Uploaded = false;
     let s3Key: string | null = null;
 
     if (backupBucket) {
-      try {
-        s3Key = `${backupPrefix}${filename}`;
-        await uploadToS3(backupBucket, s3Key, serialized);
-        s3Uploaded = true;
-        logger.info("Automated backup uploaded to S3", {
-          bucket: backupBucket,
-          key: s3Key,
-          recordCount,
-        });
-      } catch (s3Error) {
-        logger.error(
-          "Automated backup S3 upload failed",
-          s3Error instanceof Error ? s3Error : undefined,
-          { bucket: backupBucket },
-        );
-      }
+      s3Key = `${backupPrefix}${filename}`;
+      await uploadToS3(backupBucket, s3Key, serialized);
+      s3Uploaded = true;
+      logger.info("Automated backup uploaded to S3", {
+        bucket: backupBucket,
+        key: s3Key,
+        recordCount,
+      });
     }
 
-    // Store backup metadata in database for tracking
     await prisma.auditLog.create({
       data: {
         userId: session?.id ?? null,
@@ -144,25 +139,25 @@ export async function POST(request: NextRequest) {
       durationMs: Date.now() - startTime,
     });
   } catch (error) {
-    const errorMessage =
-      error instanceof Error ? error.message : "Unknown backup error";
     logger.error("Automated backup failed", error instanceof Error ? error : undefined);
 
-    await prisma.auditLog.create({
-      data: {
-        userId: null,
-        action: "AUTOMATED_BACKUP_FAILED",
-        entityType: "System",
-        entityId: null,
-        metadataJson: {
-          error: errorMessage,
-          durationMs: Date.now() - startTime,
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: session?.id ?? null,
+          action: "AUTOMATED_BACKUP_FAILED",
+          entityType: "System",
+          entityId: null,
+          metadataJson: {
+            error: error instanceof Error ? error.message.slice(0, 500) : "Unknown backup error",
+            durationMs: Date.now() - startTime,
+          },
         },
-      },
-    });
+      })
+      .catch(() => {});
 
     return NextResponse.json(
-      { success: false, error: errorMessage },
+      { success: false, error: "Automated backup failed" },
       { status: 500 },
     );
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { randomizerSound, secureRandomInt } from "@/core/tools/randomizer/engine";
 
 interface WheelSliceStyle {
@@ -86,10 +86,21 @@ export function SpinWheel({
   size = "default",
 }: SpinWheelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pointerRef = useRef<HTMLDivElement | null>(null);
   const rotationRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const lastSignalRef = useRef(spinSignal);
-  const [pointerKick, setPointerKick] = useState(0);
+  const soundEnabledRef = useRef(soundEnabled);
+  // Keep the landed wheel slices visible after a spin finishes even if excludeWinners removes the winner from `items`
+  const landedStateRef = useRef<{
+    slices: string[];
+    expectedPostSpinSignature: string | null;
+    consumedPostSpinUpdate: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
 
   // Representative slices for idle state (caps dense Excel lists to 28 clean segments)
   const idleSlices = useMemo(() => {
@@ -98,130 +109,163 @@ export function SpinWheel({
     return Array.from({ length: MAX_VISUAL_SLICES }, (_, i) => items[Math.floor(i * step)]);
   }, [items]);
 
+  const itemsSignature = useMemo(
+    () => `${items.length}:${items.slice(0, 6).join("|")}:${items.slice(-3).join("|")}`,
+    [items],
+  );
+
   const isSampled = items.length > MAX_VISUAL_SLICES;
 
-  const drawWheel = (angleRad: number, slices: string[]) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+  const drawWheel = useCallback(
+    (angleRad: number, slices: string[]) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cssSize = size === "large" ? 440 : 352;
-    if (canvas.width !== cssSize * dpr || canvas.height !== cssSize * dpr) {
-      canvas.width = cssSize * dpr;
-      canvas.height = cssSize * dpr;
-    }
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssSize = size === "large" ? 440 : 352;
+      if (canvas.width !== cssSize * dpr || canvas.height !== cssSize * dpr) {
+        canvas.width = cssSize * dpr;
+        canvas.height = cssSize * dpr;
+      }
 
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, cssSize, cssSize);
-
-    const cx = cssSize / 2;
-    const cy = cssSize / 2;
-    const outerRadius = cssSize / 2 - 10;
-    const wheelRadius = outerRadius - 9;
-
-    // Outer warm editorial rim
-    ctx.beginPath();
-    ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
-    ctx.fillStyle = "#E8DFD0";
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#D4C6AE";
-    ctx.stroke();
-
-    if (slices.length === 0) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, wheelRadius, 0, Math.PI * 2);
-      ctx.fillStyle = "#FBF9F5";
-      ctx.fill();
-
-      ctx.fillStyle = "#6E6A63";
-      ctx.font = '600 15px "Noto Sans Thai", system-ui, sans-serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("เพิ่มรายการเพื่อเริ่มหมุนวงล้อ", cx, cy);
-      ctx.restore();
-      return;
-    }
-
-    const sliceCount = slices.length;
-    const sliceArc = (Math.PI * 2) / sliceCount;
-
-    // Draw slices
-    for (let i = 0; i < sliceCount; i++) {
-      const startAngle = angleRad + i * sliceArc;
-      const endAngle = startAngle + sliceArc;
-      const style = getSliceStyle(i, sliceCount);
-
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, wheelRadius, startAngle, endAngle);
-      ctx.closePath();
-      ctx.fillStyle = style.bg;
-      ctx.fill();
-
-      // Subtle slice divider
-      ctx.lineWidth = sliceCount > 18 ? 1 : 1.5;
-      ctx.strokeStyle = "rgba(251, 249, 245, 0.72)";
-      ctx.stroke();
-
-      // Label
-      const midAngle = startAngle + sliceArc / 2;
       ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(midAngle);
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = style.fg;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, cssSize, cssSize);
 
-      const fontSize =
-        sliceCount <= 6 ? 14 : sliceCount <= 12 ? 12.5 : sliceCount <= 20 ? 11 : 9.5;
-      const hubRadius = size === "large" ? 38 : 32;
-      const outerPad = 14;
-      const innerPad = 12;
-      const maxTextWidth = Math.max(44, wheelRadius - outerPad - (hubRadius + innerPad));
-      ctx.font = `700 ${fontSize}px "Noto Sans Thai", system-ui, sans-serif`;
+      const cx = cssSize / 2;
+      const cy = cssSize / 2;
+      const outerRadius = cssSize / 2 - 10;
+      const wheelRadius = outerRadius - 9;
 
-      const label = fitLabelToWidth(ctx, slices[i], maxTextWidth);
-      ctx.fillText(label, wheelRadius - outerPad, 0);
-      ctx.restore();
-    }
-
-    // Subtle brass rim pegs at each boundary
-    for (let i = 0; i < sliceCount; i++) {
-      const pegAngle = angleRad + i * sliceArc;
-      const px = cx + Math.cos(pegAngle) * (outerRadius - 4.5);
-      const py = cy + Math.sin(pegAngle) * (outerRadius - 4.5);
+      // Outer warm editorial rim
       ctx.beginPath();
-      ctx.arc(px, py, sliceCount > 20 ? 2 : 2.7, 0, Math.PI * 2);
+      ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
+      ctx.fillStyle = "#E8DFD0";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#D4C6AE";
+      ctx.stroke();
+
+      if (slices.length === 0) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, wheelRadius, 0, Math.PI * 2);
+        ctx.fillStyle = "#FBF9F5";
+        ctx.fill();
+
+        ctx.fillStyle = "#6E6A63";
+        ctx.font = '600 15px "Noto Sans Thai", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("เพิ่มรายการเพื่อเริ่มหมุนวงล้อ", cx, cy);
+        ctx.restore();
+        return;
+      }
+
+      const sliceCount = slices.length;
+      const sliceArc = (Math.PI * 2) / sliceCount;
+
+      // Draw slices
+      for (let i = 0; i < sliceCount; i++) {
+        const startAngle = angleRad + i * sliceArc;
+        const endAngle = startAngle + sliceArc;
+        const style = getSliceStyle(i, sliceCount);
+
+        ctx.beginPath();
+        if (sliceCount === 1) {
+          ctx.arc(cx, cy, wheelRadius, 0, Math.PI * 2);
+        } else {
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, wheelRadius, startAngle, endAngle);
+          ctx.closePath();
+        }
+        ctx.fillStyle = style.bg;
+        ctx.fill();
+
+        // Subtle slice divider (skip radial seam when only 1 slice)
+        if (sliceCount > 1) {
+          ctx.lineWidth = sliceCount > 18 ? 1 : 1.5;
+          ctx.strokeStyle = "rgba(251, 249, 245, 0.72)";
+          ctx.stroke();
+        }
+
+        // Label
+        const midAngle = startAngle + sliceArc / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(midAngle);
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = style.fg;
+
+        const fontSize =
+          sliceCount <= 6 ? 14 : sliceCount <= 12 ? 12.5 : sliceCount <= 20 ? 11 : 9.5;
+        const hubRadius = size === "large" ? 38 : 32;
+        const outerPad = 14;
+        const innerPad = 12;
+        const maxTextWidth = Math.max(44, wheelRadius - outerPad - (hubRadius + innerPad));
+        ctx.font = `700 ${fontSize}px "Noto Sans Thai", system-ui, sans-serif`;
+
+        const label = fitLabelToWidth(ctx, slices[i], maxTextWidth);
+        ctx.fillText(label, wheelRadius - outerPad, 0);
+        ctx.restore();
+      }
+
+      // Subtle brass rim pegs at each boundary
+      const pegCount = sliceCount === 1 ? 6 : sliceCount;
+      const pegArc = (Math.PI * 2) / pegCount;
+      for (let i = 0; i < pegCount; i++) {
+        const pegAngle = angleRad + i * pegArc;
+        const px = cx + Math.cos(pegAngle) * (outerRadius - 4.5);
+        const py = cy + Math.sin(pegAngle) * (outerRadius - 4.5);
+        ctx.beginPath();
+        ctx.arc(px, py, pegCount > 20 ? 2 : 2.7, 0, Math.PI * 2);
+        ctx.fillStyle = "#FBF9F5";
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#B9A98D";
+        ctx.stroke();
+      }
+
+      // Center hub ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, size === "large" ? 36 : 30, 0, Math.PI * 2);
       ctx.fillStyle = "#FBF9F5";
       ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = "#B9A98D";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#E2D9C8";
       ctx.stroke();
-    }
 
-    // Center hub ring
-    ctx.beginPath();
-    ctx.arc(cx, cy, size === "large" ? 36 : 30, 0, Math.PI * 2);
-    ctx.fillStyle = "#FBF9F5";
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "#E2D9C8";
-    ctx.stroke();
-
-    ctx.restore();
-  };
+      ctx.restore();
+    },
+    [size],
+  );
 
   // Initial / reactive draw when idle
   useEffect(() => {
-    if (!spinning) {
-      drawWheel(rotationRef.current, idleSlices);
+    if (spinning) return;
+
+    const landed = landedStateRef.current;
+    if (landed) {
+      // Right after spin completes, keep showing the landed wheel so it doesn't snap to a different slice!
+      if (!landed.consumedPostSpinUpdate) {
+        landed.expectedPostSpinSignature = itemsSignature;
+        landed.consumedPostSpinUpdate = true;
+        drawWheel(rotationRef.current, landed.slices);
+        return;
+      }
+      // If `items` hasn't changed since post-spin (e.g. only `size` changed), keep drawing landed slices
+      if (landed.expectedPostSpinSignature === itemsSignature) {
+        drawWheel(rotationRef.current, landed.slices);
+        return;
+      }
+      // User manually edited items / reset history / switched presets -> clear landed freeze
+      landedStateRef.current = null;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idleSlices, size, spinning]);
+
+    drawWheel(rotationRef.current, idleSlices);
+  }, [drawWheel, idleSlices, itemsSignature, size, spinning]);
 
   // Cancel RAF on unmount
   useEffect(() => {
@@ -232,12 +276,28 @@ export function SpinWheel({
     };
   }, []);
 
+  const kickPointer = () => {
+    const el = pointerRef.current;
+    if (!el || typeof el.animate !== "function") return;
+    el.animate(
+      [
+        { transform: "translateX(-50%) rotate(0deg)" },
+        { transform: "translateX(-50%) rotate(-18deg)", offset: 0.35 },
+        { transform: "translateX(-50%) rotate(4deg)", offset: 0.75 },
+        { transform: "translateX(-50%) rotate(0deg)" },
+      ],
+      { duration: 110, easing: "ease-out" },
+    );
+  };
+
   // Trigger spin when spinSignal increments
   useEffect(() => {
     if (spinSignal === lastSignalRef.current) return;
     lastSignalRef.current = spinSignal;
 
     if (items.length === 0 || spinning) return;
+
+    landedStateRef.current = null;
 
     // 1. Fair cryptographic winner selection across FULL pool
     const winnerPoolIndex = secureRandomInt(items.length);
@@ -248,7 +308,7 @@ export function SpinWheel({
     let winnerVisualIndex: number;
 
     if (items.length <= MAX_VISUAL_SLICES) {
-      spinSlices = items;
+      spinSlices = [...items];
       winnerVisualIndex = winnerPoolIndex;
     } else {
       const sampled: string[] = [chosenWinner];
@@ -282,8 +342,13 @@ export function SpinWheel({
 
     if (prefersReducedMotion()) {
       rotationRef.current = desiredFinalMod;
+      landedStateRef.current = {
+        slices: spinSlices,
+        expectedPostSpinSignature: null,
+        consumedPostSpinUpdate: false,
+      };
       drawWheel(desiredFinalMod, spinSlices);
-      if (soundEnabled) randomizerSound.playWin();
+      if (soundEnabledRef.current) randomizerSound.playWin();
       onSpinComplete(chosenWinner);
       return;
     }
@@ -311,8 +376,8 @@ export function SpinWheel({
       const currentPegIndex = Math.floor(normalizeAngle(pointerAngle - currentAngle) / sliceArc);
       if (currentPegIndex !== lastPegIndex && progress < 0.995) {
         lastPegIndex = currentPegIndex;
-        setPointerKick((k) => k + 1);
-        if (soundEnabled) {
+        kickPointer();
+        if (soundEnabledRef.current) {
           const pitch = 0.9 + (1 - progress) * 0.35;
           randomizerSound.playTick(pitch);
         }
@@ -322,7 +387,12 @@ export function SpinWheel({
         rafRef.current = window.requestAnimationFrame(stepFrame);
       } else {
         rafRef.current = null;
-        if (soundEnabled) randomizerSound.playWin();
+        landedStateRef.current = {
+          slices: spinSlices,
+          expectedPostSpinSignature: null,
+          consumedPostSpinUpdate: false,
+        };
+        if (soundEnabledRef.current) randomizerSound.playWin();
         onSpinComplete(chosenWinner);
       }
     };
@@ -339,7 +409,7 @@ export function SpinWheel({
   return (
     <div className={`rz-wheel-wrap${size === "large" ? " is-large" : ""}`}>
       <div
-        key={pointerKick}
+        ref={pointerRef}
         className={`rz-wheel-pointer${spinning ? " is-ticking" : ""}`}
         aria-hidden="true"
       >

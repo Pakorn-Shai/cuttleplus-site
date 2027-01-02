@@ -54,32 +54,47 @@ export function ArcadeSprint({
   const [bonusFlash, setBonusFlash] = useState(false);
 
   const isComposingRef = useRef(false);
+  const skipNextChangeRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const focusTimerRef = useRef<number | null>(null);
+  const bonusTimerRef = useRef<number | null>(null);
   const scoreRef = useRef(0);
+  const timeLeftRef = useRef(ROUND_SECONDS);
   const reportedRef = useRef(false);
+  const onFinishScoreRef = useRef(onFinishScore);
 
   useEffect(() => {
     scoreRef.current = score;
   }, [score]);
 
   useEffect(() => {
+    onFinishScoreRef.current = onFinishScore;
+  }, [onFinishScore]);
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current) window.clearTimeout(focusTimerRef.current);
+      if (bonusTimerRef.current) window.clearTimeout(bonusTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     if (status !== "playing") return;
     const id = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          setStatus("done");
-          if (!reportedRef.current) {
-            reportedRef.current = true;
-            onFinishScore(scoreRef.current);
-          }
-          return 0;
+      const next = Math.max(0, timeLeftRef.current - 1);
+      timeLeftRef.current = next;
+      setTimeLeft(next);
+      if (next === 0) {
+        window.clearInterval(id);
+        setStatus("done");
+        if (!reportedRef.current) {
+          reportedRef.current = true;
+          onFinishScoreRef.current(scoreRef.current);
         }
-        return prev - 1;
-      });
+      }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [status, onFinishScore]);
+  }, [status]);
 
   const multiplier = useMemo(() => {
     if (streak >= 20) return 4;
@@ -93,6 +108,7 @@ export function ArcadeSprint({
   function startRound() {
     reportedRef.current = false;
     scoreRef.current = 0;
+    timeLeftRef.current = ROUND_SECONDS;
     setQueue(buildInitialQueue(pool));
     setInput("");
     setTimeLeft(ROUND_SECONDS);
@@ -102,7 +118,8 @@ export function ArcadeSprint({
     setWordsCleared(0);
     setBonusFlash(false);
     setStatus("playing");
-    window.setTimeout(() => inputRef.current?.focus(), 20);
+    if (focusTimerRef.current) window.clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = window.setTimeout(() => inputRef.current?.focus(), 20);
   }
 
   function evaluateWord(rawValue: string) {
@@ -130,9 +147,11 @@ export function ArcadeSprint({
 
       // Every 5 consecutive words grants +1s bonus time
       if (nextStreak % 5 === 0) {
-        setTimeLeft((prev) => Math.min(ROUND_SECONDS, prev + 1));
+        timeLeftRef.current = Math.min(ROUND_SECONDS, timeLeftRef.current + 1);
+        setTimeLeft(timeLeftRef.current);
         setBonusFlash(true);
-        window.setTimeout(() => setBonusFlash(false), 600);
+        if (bonusTimerRef.current) window.clearTimeout(bonusTimerRef.current);
+        bonusTimerRef.current = window.setTimeout(() => setBonusFlash(false), 600);
       }
 
       setQueue((prev) => {
@@ -254,7 +273,11 @@ export function ArcadeSprint({
               value={input}
               onChange={(e) => {
                 const v = e.target.value;
-                if (isCjkIme && isComposingRef.current) {
+                if (skipNextChangeRef.current) {
+                  skipNextChangeRef.current = false;
+                  return;
+                }
+                if (isComposingRef.current) {
                   setInput(v);
                   return;
                 }
@@ -262,12 +285,15 @@ export function ArcadeSprint({
               }}
               onCompositionStart={() => {
                 isComposingRef.current = true;
+                skipNextChangeRef.current = false;
               }}
               onCompositionEnd={(e) => {
                 isComposingRef.current = false;
+                skipNextChangeRef.current = true;
                 evaluateWord(e.currentTarget.value);
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || isComposingRef.current) return;
                 if (e.key === "Escape") handleSkip();
               }}
               placeholder={

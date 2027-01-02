@@ -8,11 +8,17 @@ import { getOwnerSession } from "@/lib/auth";
 const PREVIEW_MAX_AGE_SECONDS = 60 * 60; // 1 hour
 
 function resolveTargetUrl(request: NextRequest) {
+  const base = new URL(request.url);
   const nextPath = request.nextUrl.searchParams.get("path");
-  if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
-    return new URL(nextPath, request.url);
+  if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//") && !nextPath.includes("\\") && !/[\u0000-\u001f\u007f]/.test(nextPath)) {
+    try {
+      const resolved = new URL(nextPath, base.origin);
+      if (resolved.origin === base.origin) return resolved;
+    } catch {
+      // Fall through to root
+    }
   }
-  return new URL("/", request.url);
+  return new URL("/", base.origin);
 }
 
 /**

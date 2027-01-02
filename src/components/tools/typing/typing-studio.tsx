@@ -67,6 +67,7 @@ export function TypingStudio() {
   // Active session control
   const [sessionNonce, setSessionNonce] = useState(0);
   const [sessionResult, setSessionResult] = useState<SessionResult | null>(null);
+  const [sessionWeakDrill, setSessionWeakDrill] = useState<TypingLesson | null>(null);
   const [isTypingActive, setIsTypingActive] = useState(false);
 
   // Gently exit Focus Mode when user moves mouse
@@ -84,15 +85,18 @@ export function TypingStudio() {
   const langProgress = progress[language];
 
   const weakKeyLesson = useMemo(
-    () => buildWeakKeyLesson(language, langProgress.keyStats),
-    [language, langProgress.keyStats],
+    () => buildWeakKeyLesson(language, langProgress.keyStats, cjkInputMode),
+    [cjkInputMode, language, langProgress.keyStats],
   );
 
   const activeLesson: TypingLesson = useMemo(() => {
     const id = selectedLessonIds[language];
+    if (sessionWeakDrill && sessionWeakDrill.language === language && id === sessionWeakDrill.id) {
+      return sessionWeakDrill;
+    }
     if (weakKeyLesson && id === weakKeyLesson.id) return weakKeyLesson;
     return langLessons.find((l) => l.id === id) ?? langLessons[0];
-  }, [langLessons, language, selectedLessonIds, weakKeyLesson]);
+  }, [langLessons, language, selectedLessonIds, sessionWeakDrill, weakKeyLesson]);
 
   const freeLesson: TypingLesson = useMemo(() => {
     const presets = FREE_PRESETS_BY_LANGUAGE[language];
@@ -144,6 +148,7 @@ export function TypingStudio() {
     setDrawerOpen(false);
     setSelectedFreePresetIdx(0);
     setUseCustomText(false);
+    setSessionWeakDrill(null);
     setSessionResult(null);
     setIsTypingActive(false);
     setSessionNonce((n) => n + 1);
@@ -158,6 +163,9 @@ export function TypingStudio() {
   }
 
   function handleSelectLesson(lesson: TypingLesson) {
+    if (!lesson.isWeakKeyDrill) {
+      setSessionWeakDrill(null);
+    }
     setSelectedLessonIds((prev) => ({ ...prev, [language]: lesson.id }));
     setSessionResult(null);
     setIsTypingActive(false);
@@ -190,8 +198,10 @@ export function TypingStudio() {
 
   function handleStartWeakDrillFromResult() {
     if (!sessionResult) return;
-    const drill = buildWeakKeyLesson(language, sessionResult.sessionKeyStats) ?? weakKeyLesson;
+    const drill =
+      buildWeakKeyLesson(language, sessionResult.sessionKeyStats, cjkInputMode) ?? weakKeyLesson;
     if (!drill) return;
+    setSessionWeakDrill(drill);
     setMode("lessons");
     setSelectedLessonIds((prev) => ({ ...prev, [language]: drill.id }));
     setSessionResult(null);
@@ -291,7 +301,7 @@ export function TypingStudio() {
                   </button>
                 </div>
 
-                {language === "hk" && cjkInputMode === "romanization" && (
+                {language === "hk" && cjkInputMode === "romanization" && mode !== "arcade" && (
                   <button
                     type="button"
                     aria-pressed={hkRequireTone}
@@ -433,7 +443,7 @@ export function TypingStudio() {
             {useCustomText && !langMeta.supportsCjkModes && (
               <div className="ts-custom-text-box">
                 <label htmlFor="ts-custom-text-area">
-                  วางข้อความที่ต้องการฝึกพิมพ์ (อย่างน้อย 4 ตัวอักษร)
+                  วางข้อความที่ต้องการฝึกพิมพ์ (อย่างน้อย 4 ตัวอักษร) แล้วคลิกที่กล่องข้อความด้านล่างเพื่อเริ่มพิมพ์
                 </label>
                 <textarea
                   id="ts-custom-text-area"
@@ -442,7 +452,6 @@ export function TypingStudio() {
                   onChange={(e) => {
                     setCustomText(e.target.value);
                     setSessionResult(null);
-                    setSessionNonce((n) => n + 1);
                   }}
                   placeholder="พิมพ์หรือวางย่อหน้าที่คุณอยากซ้อมตรงนี้..."
                 />
@@ -467,6 +476,7 @@ export function TypingStudio() {
             hkRequireTone={hkRequireTone}
             showRuby={showRuby}
             showKeyboard={showKeyboard}
+            autoFocus={!useCustomText}
             isFinished={Boolean(sessionResult)}
             sessionResult={sessionResult}
             onTypingActiveChange={setIsTypingActive}

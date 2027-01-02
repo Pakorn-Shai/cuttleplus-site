@@ -54,18 +54,20 @@ export async function runSeoAudit(): Promise<SeoAuditResult> {
     const stored = parseStoredDocument(content.contentJson);
     const blocks = stored.readerBlocks;
 
-    // Check title length
-    if (content.title.length < 10) {
+    // Check effective title length (SEO title overrides content title)
+    const effectiveTitle = (content.seoTitle?.trim() || content.title).trim();
+    if (effectiveTitle.length < 10) {
       issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "high", category: "Title", message: "Title สั้นเกินไป (น้อยกว่า 10 ตัวอักษร)" });
-    } else if (content.title.length > 120) {
+    } else if (effectiveTitle.length > 120) {
       issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "medium", category: "Title", message: "Title ยาวเกินไป (มากกว่า 120 ตัวอักษร)" });
     }
 
-    // Check excerpt/meta description
-    if (!content.excerpt || content.excerpt.length < 20) {
-      issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "high", category: "Meta Description", message: "ไม่มี excerpt หรือสั้นเกินไป (น้อยกว่า 20 ตัวอักษร)" });
-    } else if (content.excerpt.length > 300) {
-      issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "low", category: "Meta Description", message: "Excerpt ยาวเกินไป (มากกว่า 300 ตัวอักษร) อาจถูกตัดในผลการค้นหา" });
+    // Check effective meta description (SEO description overrides excerpt)
+    const effectiveDescription = (content.seoDescription?.trim() || content.excerpt || "").trim();
+    if (!effectiveDescription || effectiveDescription.length < 20) {
+      issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "high", category: "Meta Description", message: "ไม่มี SEO Description / Excerpt หรือสั้นเกินไป (น้อยกว่า 20 ตัวอักษร)" });
+    } else if (effectiveDescription.length > 300) {
+      issues.push({ contentId: content.id, contentTitle: content.title, contentSlug: content.slug, severity: "low", category: "Meta Description", message: "SEO Description / Excerpt ยาวเกินไป (มากกว่า 300 ตัวอักษร) อาจถูกตัดในผลการค้นหา" });
     }
 
     // Check heading structure
@@ -125,5 +127,7 @@ export async function runSeoAudit(): Promise<SeoAuditResult> {
 }
 
 function monthsBetween(from: Date, to: Date): number {
-  return (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+  let months = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+  if (to.getDate() < from.getDate()) months -= 1;
+  return Math.max(0, months);
 }

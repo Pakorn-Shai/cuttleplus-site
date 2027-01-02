@@ -9,9 +9,10 @@ import { createSlug } from "@/core/content/slug";
 import { assertLearningBlocksArePublicSafe } from "@/core/content/learning-privacy";
 import type { ContentBlock } from "@/core/content/types";
 import type { LearningBlock } from "@/core/content/learning-blocks";
+import { safeHttpUrlSchema } from "@/lib/safe-url";
 
 const sourceInputSchema = z.object({
-  url: z.string().url().max(2000),
+  url: safeHttpUrlSchema,
   title: z.string().max(240).optional(),
   author: z.string().max(160).optional(),
   publisher: z.string().max(160).optional(),
@@ -51,7 +52,7 @@ export const agentDraftPackageSchema = z.object({
   coverMediaId: z.string().cuid().optional(),
   seoTitle: z.string().trim().max(160).optional(),
   seoDescription: z.string().trim().max(320).optional(),
-  ogImageUrl: z.string().url().max(2000).optional(),
+  ogImageUrl: safeHttpUrlSchema.optional(),
   blocks: z.array(contentBlockSchema).min(1).max(500),
   sources: z.array(sourceInputSchema).max(30).default([]),
   agentNotes: z.string().max(1000).optional(),
@@ -85,10 +86,10 @@ export async function submitAgentDraft(
 ) {
   assertLearningBlocksArePublicSafe(pkg.blocks.filter(isLearningBlock));
 
-  // Idempotency check by requestId on create
+  // Idempotency check by requestId on create (scoped to the calling agentKey)
   if (!existingContentId && pkg.requestId) {
-    const existingByRequest = await prisma.content.findUnique({
-      where: { agentRequestId: pkg.requestId },
+    const existingByRequest = await prisma.content.findFirst({
+      where: { agentRequestId: pkg.requestId, agentKeyId: agentKey.id },
       select: { id: true, slug: true, status: true, visibility: true, updatedAt: true },
     });
     if (existingByRequest) {
@@ -117,25 +118,38 @@ export async function submitAgentDraft(
     if (existingContentId) {
       const current = await tx.content.findUnique({
         where: { id: existingContentId },
-        select: { id: true, status: true, deletedAt: true },
+        select: { id: true, status: true, deletedAt: true, agentKeyId: true },
       });
-      if (!current || current.deletedAt) throw new Error("DRAFT_NOT_FOUND");
-      if (current.status === "PUBLISHED" || current.status === "ARCHIVED" || current.status === "DELETED") {
+      if (!current || current.deletedAt || current.agentKeyId !== agentKey.id) {
+        throw new Error("DRAFT_NOT_FOUND");
+      }
+      if (
+        current.status === "PUBLISHED" ||
+        current.status === "SCHEDULED" ||
+        current.status === "ARCHIVED" ||
+        current.status === "DELETED"
+      ) {
         throw new Error("CANNOT_MODIFY_LIVE_CONTENT");
       }
     }
 
     const slug = await resolveUniqueSlug(tx, baseSlug, existingContentId);
-    const uniqueTags = [...new Set(pkg.tags.map((t) => t.trim()).filter(Boolean))];
+    const uniqueTagsBySlug = new Map<string, string>();
+    for (const rawTag of pkg.tags) {
+      const name = rawTag.trim();
+      const tagSlug = createSlug(name);
+      if (name && tagSlug && !uniqueTagsBySlug.has(tagSlug)) {
+        uniqueTagsBySlug.set(tagSlug, name);
+      }
+    }
     const tagRecords = await Promise.all(
-      uniqueTags.map((name) => {
-        const tagSlug = createSlug(name);
-        return tx.tag.upsert({
+      [...uniqueTagsBySlug.entries()].map(([tagSlug, name]) =>
+        tx.tag.upsert({
           where: { slug: tagSlug },
           update: { name },
           create: { name, slug: tagSlug },
-        });
-      }),
+        }),
+      ),
     );
 
     const commonData = {

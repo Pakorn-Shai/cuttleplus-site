@@ -1,10 +1,8 @@
 import "server-only";
 
-import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { parseStoredDocument } from "@/core/content/document";
-import { getTemplateVersion, getTemplate } from "./prompt-templates";
-import { checkBudget } from "./budget";
+import { getTemplateVersion } from "./prompt-templates";
+import { checkBudget, trackUsage } from "./budget";
 import { estimateCost } from "./cost";
 import { getProvider } from "./provider";
 import { getTyphoonModel } from "./typhoon";
@@ -30,22 +28,30 @@ export interface LearningSummary {
   topTags: string[];
   summary: string;
   suggestedNextTopics: string[];
+  aiGenerated?: boolean;
 }
 
 /**
  * Generate a learning summary for content created/updated in a given period.
- * Uses AI to analyze patterns and suggest next topics.
+ * Defaults to a fast, zero-cost database summary; invokes the AI provider only
+ * when `useAi` is explicitly requested so loading /admin never burns paid tokens.
  */
-export async function generateLearningSummary(months = 1): Promise<LearningSummary> {
-  await checkBudget();
-
+export async function generateLearningSummary(
+  months = 1,
+  options: { useAi?: boolean } = {},
+): Promise<LearningSummary> {
   const since = new Date();
   since.setMonth(since.getMonth() - months);
 
   const contents = await prisma.content.findMany({
     where: { updatedAt: { gte: since }, deletedAt: null },
-    include: { category: { select: { name: true } }, tags: { include: { tag: { select: { name: true } } } } },
+    select: {
+      title: true,
+      category: { select: { name: true } },
+      tags: { include: { tag: { select: { name: true } } } },
+    },
     orderBy: { updatedAt: "desc" },
+    take: 100,
   });
 
   if (contents.length === 0) {
@@ -54,12 +60,12 @@ export async function generateLearningSummary(months = 1): Promise<LearningSumma
       totalContent: 0,
       categories: [],
       topTags: [],
-      summary: "No content was created or updated in this period.",
+      summary: "ยังไม่มีเนื้อหาที่สร้างหรืออัปเดตในช่วงเวลานี้",
       suggestedNextTopics: [],
+      aiGenerated: false,
     };
   }
 
-  // Collect categories and tags
   const categoryCounts = new Map<string, number>();
   const tagCounts = new Map<string, number>();
   const titles: string[] = [];
@@ -83,69 +89,92 @@ export async function generateLearningSummary(months = 1): Promise<LearningSumma
     .slice(0, 10)
     .map(([name]) => name);
 
-  // Use AI to generate summary and suggestions
-  let aiSummary = "";
-  let suggestedNextTopics: string[] = [];
+  const period = `${since.toISOString().slice(0, 10)} to ${new Date().toISOString().slice(0, 10)}`;
+  let aiSummary = `คุณอัปเดตเนื้อหา ${contents.length} รายการใน ${topCategories.length} หมวดหมู่ หัวข้อหลัก: ${topTags.slice(0, 5).join(", ") || topCategories.join(", ")}.`;
+  let suggestedNextTopics = topTags.slice(0, 5);
+  let aiGenerated = false;
 
-  try {
-    const provider = getProvider("typhoon");
-    const template = getTemplate("taxonomy");
-    const model = getTyphoonModel();
+  if (options.useAi) {
+    let jobId: string | null = null;
+    try {
+      await checkBudget();
+      const provider = getProvider("typhoon");
+      const model = getTyphoonModel();
 
-    const job = await prisma.aIJob.create({
-      data: {
-        jobType: "LEARNING_SUMMARY",
-        provider: "typhoon",
-        model,
-        promptVersion: getTemplateVersion("taxonomy"),
-        inputHash: `learning-summary-${since.toISOString().slice(0, 10)}`,
-        status: "RUNNING",
-      },
-    });
+      const job = await prisma.aIJob.create({
+        data: {
+          jobType: "LEARNING_SUMMARY",
+          provider: "typhoon",
+          model,
+          promptVersion: getTemplateVersion("taxonomy"),
+          inputHash: `learning-summary-${since.toISOString().slice(0, 10)}-${contents.length}`,
+          status: "RUNNING",
+        },
+      });
+      jobId = job.id;
 
-    const result = await provider.requestMetadataSuggestion({
-      title: `Learning Summary: ${since.toISOString().slice(0, 10)} to ${new Date().toISOString().slice(0, 10)}`,
-      excerpt: `Content created/updated: ${titles.join(", ")}`,
-      blocks: [],
-      availableCategories: topCategories,
-      existingTags: topTags,
-      maxTokens: 1024,
-      systemPrompt: [
-        "You are a learning coach analyzing a knowledge base.",
-        "Summarize what topics the owner has been learning about recently.",
-        "Suggest 3-5 next topics they might want to explore based on patterns.",
-        "Return only the required structured JSON result.",
-      ].join(" "),
-      responseSchema: metadataResponseSchema,
-    });
+      const result = await provider.requestMetadataSuggestion({
+        title: `Learning Summary: ${period}`,
+        excerpt: `Content created/updated: ${titles.slice(0, 30).join(", ")}`,
+        blocks: [],
+        availableCategories: topCategories,
+        existingTags: topTags,
+        maxTokens: 1024,
+        systemPrompt: [
+          "You are a learning coach analyzing a knowledge base.",
+          "Summarize what topics the owner has been learning about recently in Thai.",
+          "Suggest 3-5 next topics they might want to explore based on patterns.",
+          "Return only the required structured JSON result.",
+        ].join(" "),
+        responseSchema: metadataResponseSchema,
+      });
 
-    aiSummary = result.suggestion.summary;
-    suggestedNextTopics = result.suggestion.suggestedTags.slice(0, 5);
+      aiSummary = result.suggestion.summary;
+      suggestedNextTopics = result.suggestion.suggestedTags.slice(0, 5);
+      aiGenerated = true;
 
-    const cost = estimateCost(result.inputTokens ?? 0, result.outputTokens ?? 0);
-    await prisma.aIJob.update({
-      where: { id: job.id },
-      data: { status: "COMPLETED", model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens, estimatedCost: cost, completedAt: new Date() },
-    });
-  } catch (error) {
-    // AI failed — use basic summary
-    aiSummary = `You worked on ${contents.length} pieces of content across ${topCategories.length} categories. Main topics: ${topTags.slice(0, 5).join(", ")}.`;
-    suggestedNextTopics = topTags.slice(0, 5);
+      const cost = estimateCost(result.inputTokens ?? 0, result.outputTokens ?? 0);
+      await prisma.aIJob.update({
+        where: { id: job.id },
+        data: {
+          status: "COMPLETED",
+          model: result.model,
+          inputTokens: result.inputTokens,
+          outputTokens: result.outputTokens,
+          estimatedCost: cost,
+          completedAt: new Date(),
+        },
+      });
+      await trackUsage(cost).catch(() => {});
+    } catch (error) {
+      if (jobId) {
+        await prisma.aIJob
+          .update({
+            where: { id: jobId },
+            data: {
+              status: "FAILED",
+              errorMessage: error instanceof Error ? error.message.slice(0, 500) : "AI summary failed",
+              completedAt: new Date(),
+            },
+          })
+          .catch(() => {});
+      }
+    }
   }
 
   return {
-    period: `${since.toISOString().slice(0, 10)} to ${new Date().toISOString().slice(0, 10)}`,
+    period,
     totalContent: contents.length,
     categories: topCategories,
     topTags,
     summary: aiSummary,
     suggestedNextTopics,
+    aiGenerated,
   };
 }
 
 /**
  * Suggest learning paths based on content relations and taxonomy.
- * Analyzes existing series, prerequisites, and follow-up relations.
  */
 export async function suggestLearningPaths(): Promise<{
   existingSeries: { name: string; slug: string; progress: number; totalItems: number }[];
@@ -153,18 +182,18 @@ export async function suggestLearningPaths(): Promise<{
 }> {
   const series = await prisma.series.findMany({
     where: { visibility: { in: ["PUBLIC", "UNLISTED"] } },
-    include: { items: { include: { content: { select: { title: true, slug: true } } } } },
+    include: { _count: { select: { items: true } } },
     orderBy: { updatedAt: "desc" },
+    take: 20,
   });
 
   const existingSeries = series.map((s) => ({
     name: s.name,
     slug: s.slug,
-    progress: 0, // No multi-user progress tracking
-    totalItems: s.items.length,
+    progress: 0,
+    totalItems: s._count.items,
   }));
 
-  // Generate suggested paths from content relations
   const relations = await prisma.contentRelation.findMany({
     where: { relationType: { in: ["PREREQUISITE", "FOLLOW_UP"] } },
     include: {
@@ -174,13 +203,16 @@ export async function suggestLearningPaths(): Promise<{
     take: 50,
   });
 
-  // Group relations into suggested paths
   const pathMap = new Map<string, { title: string; description: string; topics: Set<string> }>();
 
   for (const rel of relations) {
     const catName = rel.sourceContent.category?.name || "General";
     if (!pathMap.has(catName)) {
-      pathMap.set(catName, { title: `Learning Path: ${catName}`, description: `Suggested learning sequence for ${catName}`, topics: new Set() });
+      pathMap.set(catName, {
+        title: `Learning Path: ${catName}`,
+        description: `Suggested learning sequence for ${catName}`,
+        topics: new Set(),
+      });
     }
     const path = pathMap.get(catName)!;
     path.topics.add(rel.sourceContent.title);

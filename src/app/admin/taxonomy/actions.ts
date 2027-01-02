@@ -8,6 +8,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { createSlug } from "@/core/content/slug";
 import { requireOwner } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { optionalSafeUrlSchema } from "@/lib/safe-url";
 
 const optionalId = z.union([z.string().cuid(), z.literal("")]).transform((value) => value || undefined);
 const baseSchema = z.object({
@@ -25,7 +26,7 @@ const tagSchema = baseSchema;
 const collectionSchema = baseSchema.extend({ visibility: z.enum(["PRIVATE", "UNLISTED", "PUBLIC"]) });
 const seriesSchema = baseSchema.extend({
   visibility: z.enum(["PRIVATE", "UNLISTED", "PUBLIC"]),
-  coverUrl: z.string().trim().max(2000).optional(),
+  coverUrl: optionalSafeUrlSchema,
   categoryId: optionalId,
 });
 
@@ -67,6 +68,7 @@ export async function saveCategoryAction(formData: FormData) {
   const slug = createSlug(parsed.data.slug || parsed.data.name);
   if (!slug) pathWithError("/admin/categories", "invalid");
   if (!(await categoryParentIsValid(parsed.data.id, parsed.data.parentId))) pathWithError("/admin/categories", "invalid_parent");
+  const previous = parsed.data.id ? await prisma.category.findUnique({ where: { id: parsed.data.id }, select: { slug: true } }) : null;
   try {
     const category = await prisma.category.upsert({
       where: { id: parsed.data.id ?? "__new__" },
@@ -79,7 +81,11 @@ export async function saveCategoryAction(formData: FormData) {
     throw error;
   }
   revalidatePath("/");
+  revalidatePath("/knowledge");
   revalidatePath("/categories");
+  revalidatePath(`/categories/${slug}`);
+  if (previous?.slug && previous.slug !== slug) revalidatePath(`/categories/${previous.slug}`);
+  revalidatePath("/sitemap.xml");
   revalidatePath("/admin/categories");
   redirect("/admin/categories");
 }
@@ -96,7 +102,10 @@ export async function deleteCategoryAction(formData: FormData) {
     prisma.auditLog.create({ data: { userId: owner.id, action: "CATEGORY_DELETED", entityType: "Category", entityId: category.id } }),
   ]);
   revalidatePath("/");
+  revalidatePath("/knowledge");
   revalidatePath("/categories");
+  revalidatePath(`/categories/${category.slug}`);
+  revalidatePath("/sitemap.xml");
   revalidatePath("/admin/categories");
   redirect("/admin/categories");
 }

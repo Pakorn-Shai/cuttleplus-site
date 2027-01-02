@@ -123,7 +123,7 @@ export const ENGLISH_LESSONS: TypingLesson[] = [
     title: "Common Symbols & Brackets",
     subtitle: "สัญลักษณ์ที่พบบ่อยในการเขียนงานและอีเมล",
     focusKeys: ["@", "#", "-", "_", "(", ")", "/", ":"],
-    text: "email: hello@cuttleplus.site | path: /tools/typing (v2.0) — status: ready_for_review #design",
+    text: "email: hello@cuttleplus.site | path: /tools/typing (v2.0) - status: ready_for_review #design",
     targetWpm: { twoStar: 28, threeStar: 42 },
   },
 

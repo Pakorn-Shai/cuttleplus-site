@@ -37,7 +37,13 @@ export async function POST(request: Request) {
   const bytes = mimeType === "image/svg+xml" ? sanitizeSvgBytes(rawBytes) : rawBytes;
   const objectKey = createMediaObjectKey(mimeType);
   const storage = getStorageAdapter();
-  const stored = await storage.put(objectKey, bytes, mimeType);
+  let stored;
+  try {
+    stored = await storage.put(objectKey, bytes, mimeType);
+  } catch (error) {
+    console.error("Storage upload failed", error);
+    return NextResponse.json({ error: "ไม่สามารถอัปโหลดไฟล์ไปยังพื้นที่จัดเก็บได้ กรุณาตรวจสอบการตั้งค่า Storage" }, { status: 500 });
+  }
   try {
     const media = await prisma.media.create({ data: {
       storageProvider: stored.provider, bucket: stored.bucket, objectKey: stored.objectKey, publicUrl: stored.publicUrl,
@@ -47,7 +53,7 @@ export async function POST(request: Request) {
     await prisma.auditLog.create({ data: { userId: owner.id, action: "MEDIA_UPLOADED", entityType: "Media", entityId: media.id } });
     return NextResponse.json({ media }, { status: 201 });
   } catch (error) {
-    await storage.delete(stored.objectKey);
+    await storage.delete(stored.objectKey).catch(() => {});
     console.error("Unable to save uploaded media", error);
     return NextResponse.json({ error: "Unable to save media" }, { status: 500 });
   }

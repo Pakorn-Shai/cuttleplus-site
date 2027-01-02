@@ -251,6 +251,7 @@ export function PortfolioScrollytelling({
                   <button
                     key={cat}
                     type="button"
+                    aria-pressed={selectedCategory === cat}
                     className={selectedCategory === cat ? "grade-pill active" : "grade-pill"}
                     onClick={() => setSelectedCategory(cat)}
                   >
@@ -281,7 +282,7 @@ export function PortfolioScrollytelling({
                         {project.technologies.slice(0, 4).map((t) => <span className="tag" key={t}>{t}</span>)}
                       </div>
                       <span className="text-link" style={{ marginTop: 14, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        ดูรายละเอียดผลงาน <ArrowUpRight size={14} />
+                        ดูรายละเอียดผลงาน <ArrowUpRight size={14} aria-hidden="true" />
                       </span>
                     </div>
                   </Link>
@@ -289,7 +290,7 @@ export function PortfolioScrollytelling({
               </div>
             ) : (
               <div className="empty-state" style={{ marginTop: 16 }}>
-                ยังไม่มีผลงานในหมวดนี้ — สามารถเพิ่มผลงานได้จาก <Link href="/admin/portfolio" className="text-link">Admin → Portfolio</Link>
+                ยังไม่มีผลงานในหมวดนี้ในขณะนี้ — สามารถเลือกดูหมวดอื่นหรือดูบทความเทคนิคในคลังความรู้ได้
               </div>
             )}
           </div>
@@ -303,7 +304,7 @@ export function PortfolioScrollytelling({
           <div className="portfolio-resume-glass">
             <div className="portfolio-two-col">
               <div>
-                <p className="eyebrow"><GraduationCap size={14} style={{ verticalAlign: "middle", marginRight: 6 }} /> 05 · Education</p>
+                <p className="eyebrow"><GraduationCap size={14} aria-hidden="true" style={{ verticalAlign: "middle", marginRight: 6 }} /> 05 · Education</p>
                 <h2>การศึกษา</h2>
                 {profile.education.map((edu, idx) => (
                   <div className="resume-mini-item" key={`${edu.institution}-${idx}`}>
@@ -314,7 +315,7 @@ export function PortfolioScrollytelling({
                 ))}
               </div>
               <div>
-                <p className="eyebrow"><Award size={14} style={{ verticalAlign: "middle", marginRight: 6 }} /> Certifications</p>
+                <p className="eyebrow"><Award size={14} aria-hidden="true" style={{ verticalAlign: "middle", marginRight: 6 }} /> Certifications</p>
                 <h2>ใบรับรอง &amp; รางวัล</h2>
                 {profile.certificates.length > 0 ? (
                   profile.certificates.map((cert, idx) => (
@@ -324,7 +325,7 @@ export function PortfolioScrollytelling({
                     </div>
                   ))
                 ) : (
-                  <p className="muted">เพิ่มใบรับรองและรางวัลได้จากหน้า Admin → Portfolio &amp; เรซูเม่</p>
+                  <p className="muted">กำลังอัปเดตรายการใบรับรองและรางวัลเพิ่มเติม</p>
                 )}
               </div>
             </div>

@@ -10,6 +10,7 @@ export const backupDataSchema = z.object({
   series: z.array(rowSchema),
   collections: z.array(rowSchema),
   media: z.array(rowSchema),
+  agentApiKeys: z.array(rowSchema).default([]),
   contents: z.array(rowSchema),
   contentTags: z.array(rowSchema),
   seriesItems: z.array(rowSchema),
@@ -23,12 +24,17 @@ export const backupDataSchema = z.object({
   siteSettings: z.array(rowSchema),
   slugRedirects: z.array(rowSchema),
   auditLogs: z.array(rowSchema),
+  contentEmbeddings: z.array(rowSchema).default([]),
+  pageViews: z.array(rowSchema).default([]),
+  learningSubjects: z.array(rowSchema).default([]),
+  learningLessons: z.array(rowSchema).default([]),
+  portfolioProjects: z.array(rowSchema).default([]),
 });
 
 export const siteBackupSchema = z.object({
   format: z.literal("knowledge-hub-backup"),
-  version: z.literal(1),
-  databaseSchema: z.literal("knowledge-hub-prisma-v1"),
+  version: z.union([z.literal(1), z.literal(2)]),
+  databaseSchema: z.union([z.literal("knowledge-hub-prisma-v1"), z.literal("knowledge-hub-prisma-v2")]),
   createdAt: z.string().datetime(),
   includesMediaFiles: z.literal(false),
   counts: z.record(z.string(), z.number().int().nonnegative()),

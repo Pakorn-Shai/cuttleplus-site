@@ -86,12 +86,46 @@ export const defaultSiteSettings: SiteSettings = {
 
 const settingKeys = Object.keys(defaultSiteSettings) as (keyof SiteSettings)[];
 
+const REQUIRED_NON_EMPTY_KEYS = new Set<keyof SiteSettings>([
+  "siteName",
+  "defaultMetaTitle",
+  "defaultLanguage",
+  "timezone",
+  "navigationItems",
+  "socialLinks",
+  "featureFlags",
+]);
+
 export async function getSiteSettings(): Promise<SiteSettings> {
-  const rows = await prisma.siteSetting.findMany({ where: { key: { in: settingKeys } } });
+  let rows: { key: string; valueJson: unknown }[] = [];
+  try {
+    rows = await prisma.siteSetting.findMany({ where: { key: { in: settingKeys } } });
+  } catch {
+    return { ...defaultSiteSettings };
+  }
+
   const values = new Map(rows.map((row) => [row.key, row.valueJson]));
   const resolved = Object.fromEntries(settingKeys.map((key) => {
     const value = values.get(key);
-    return [key, typeof value === "string" && value.trim() ? value : defaultSiteSettings[key]];
+    const fallback = defaultSiteSettings[key];
+
+    if (typeof fallback === "number") {
+      if (typeof value === "number" && Number.isFinite(value)) return [key, value];
+      if (typeof value === "string" && value.trim() !== "") {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) return [key, parsed];
+      }
+      return [key, fallback];
+    }
+
+    if (typeof value === "string") {
+      if (REQUIRED_NON_EMPTY_KEYS.has(key)) {
+        return [key, value.trim() ? value : fallback];
+      }
+      return [key, value];
+    }
+
+    return [key, fallback];
   })) as unknown as SiteSettings;
 
   // Automatically upgrade untouched legacy default brand names to Ideorin Hub

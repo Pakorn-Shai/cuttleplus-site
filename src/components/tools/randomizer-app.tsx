@@ -92,11 +92,14 @@ export function RandomizerApp() {
   const [spinning, setSpinning] = useState(false);
   const [inlineWheelSignal, setInlineWheelSignal] = useState(0);
   const [presentWheelSignal, setPresentWheelSignal] = useState(0);
-  const [confettiKey, setConfettiKey] = useState(0);
+  const [inlineConfettiKey, setInlineConfettiKey] = useState(0);
+  const [presentConfettiKey, setPresentConfettiKey] = useState(0);
   const [drawCount, setDrawCount] = useState(1);
+  const [drawCountDraft, setDrawCountDraft] = useState("1");
 
   // Teams & Order state
   const [teamCount, setTeamCount] = useState(2);
+  const [teamCountDraft, setTeamCountDraft] = useState("2");
   const [teams, setTeams] = useState<TeamGroup[]>([]);
   const [shuffledOrder, setShuffledOrder] = useState<string[]>([]);
 
@@ -121,6 +124,11 @@ export function RandomizerApp() {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const roundCounterRef = useRef(0);
+  const presentOpenRef = useRef(presentOpen);
+
+  useEffect(() => {
+    presentOpenRef.current = presentOpen;
+  }, [presentOpen]);
 
   // Derived item pools
   const rawLines = useMemo(
@@ -139,22 +147,43 @@ export function RandomizerApp() {
 
   const duplicateRemovedCount = deduplicate ? Math.max(0, rawLines.length - allItems.length) : 0;
 
-  const pickedSet = useMemo(() => {
-    const set = new Set<string>();
+  // Track picked counts instead of a flat Set so duplicate entries (when deduplicate is off) are consumed 1 at a time
+  const pickedCounts = useMemo(() => {
+    const counts = new Map<string, number>();
     for (const record of winners) {
-      for (const item of record.items) set.add(item);
+      for (const item of record.items) {
+        counts.set(item, (counts.get(item) ?? 0) + 1);
+      }
     }
-    return set;
+    return counts;
   }, [winners]);
 
   const availablePool = useMemo(() => {
     if (!excludeWinners) return allItems;
-    return allItems.filter((item) => !pickedSet.has(item));
-  }, [allItems, excludeWinners, pickedSet]);
+    const remainingToSkip = new Map(pickedCounts);
+    const pool: string[] = [];
+    for (const item of allItems) {
+      const skipCount = remainingToSkip.get(item) ?? 0;
+      if (skipCount > 0) {
+        remainingToSkip.set(item, skipCount - 1);
+      } else {
+        pool.push(item);
+      }
+    }
+    return pool;
+  }, [allItems, excludeWinners, pickedCounts]);
 
   const effectiveDrawCount = Math.max(1, Math.min(drawCount, Math.max(1, availablePool.length)));
   const maxTeamCount = Math.max(2, Math.min(allItems.length, 24));
   const effectiveTeamCount = Math.max(2, Math.min(teamCount, maxTeamCount));
+
+  const cancelPendingDraw = useCallback(() => {
+    if (drawTimerRef.current !== null) {
+      window.clearTimeout(drawTimerRef.current);
+      drawTimerRef.current = null;
+    }
+    setSpinning(false);
+  }, []);
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -366,7 +395,11 @@ export function RandomizerApp() {
     setLatestPicked(picked);
     setReelPreview(picked);
     setWinners((prev) => [record, ...prev]);
-    setConfettiKey((k) => k + 1);
+    if (presentOpenRef.current) {
+      setPresentConfettiKey((k) => k + 1);
+    } else {
+      setInlineConfettiKey((k) => k + 1);
+    }
     setAnnouncement(
       picked.length === 1
         ? `ผลการสุ่มรอบที่ ${record.round}: ${picked[0]}`
@@ -481,6 +514,7 @@ export function RandomizerApp() {
 
   // Tab keyboard navigation (ARIA tablist pattern)
   const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (spinning) return;
     let nextIdx = idx;
     if (e.key === "ArrowRight") nextIdx = (idx + 1) % MODE_TABS.length;
     else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + MODE_TABS.length) % MODE_TABS.length;
@@ -496,7 +530,7 @@ export function RandomizerApp() {
 
   // List utilities with Undo protection
   const handleSortList = () => {
-    if (allItems.length < 2) return;
+    if (spinning || allItems.length < 2) return;
     const prevText = rawText;
     const sorted = [...allItems].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
     setRawText(sorted.join("\n"));
@@ -505,7 +539,7 @@ export function RandomizerApp() {
   };
 
   const handleShuffleInputList = () => {
-    if (allItems.length < 2) return;
+    if (spinning || allItems.length < 2) return;
     const prevText = rawText;
     setRawText(shuffleArray(allItems).join("\n"));
     setActivePresetId(null);
@@ -513,7 +547,8 @@ export function RandomizerApp() {
   };
 
   const handleClearList = () => {
-    if (!rawText.trim()) return;
+    if (spinning || !rawText.trim()) return;
+    cancelPendingDraw();
     const prevText = rawText;
     const prevPreset = activePresetId;
     setRawText("");
@@ -686,7 +721,7 @@ export function RandomizerApp() {
           {/* MODE 1: WHEEL */}
           {mode === "wheel" && (
             <div className="rz-stage-card rz-wheel-stage">
-              <WinnerConfetti burstKey={confettiKey} />
+              <WinnerConfetti burstKey={inlineConfettiKey} />
 
               <div className="rz-stage-meta-row">
                 <span className="rz-pool-pill">
@@ -782,7 +817,7 @@ export function RandomizerApp() {
           {/* MODE 2: DRAW / MULTI-PICK */}
           {mode === "draw" && (
             <div className="rz-stage-card rz-draw-stage">
-              <WinnerConfetti burstKey={confettiKey} />
+              <WinnerConfetti burstKey={inlineConfettiKey} />
 
               <div className="rz-stage-meta-row">
                 <span className="rz-pool-pill">
@@ -802,7 +837,10 @@ export function RandomizerApp() {
                       key={n}
                       type="button"
                       className={`rz-chip-btn${drawCount === n ? " is-active" : ""}`}
-                      onClick={() => setDrawCount(n)}
+                      onClick={() => {
+                        setDrawCount(n);
+                        setDrawCountDraft(String(n));
+                      }}
                       disabled={spinning}
                     >
                       {n}
@@ -815,11 +853,23 @@ export function RandomizerApp() {
                     max={Math.max(1, availablePool.length)}
                     inputMode="numeric"
                     className="rz-count-input"
-                    value={drawCount}
+                    value={drawCountDraft}
                     disabled={spinning}
                     onChange={(e) => {
-                      const val = Number.parseInt(e.target.value, 10);
-                      setDrawCount(Number.isFinite(val) && val > 0 ? val : 1);
+                      const raw = e.target.value;
+                      setDrawCountDraft(raw);
+                      const val = Number.parseInt(raw, 10);
+                      if (Number.isFinite(val) && val >= 1) {
+                        setDrawCount(val);
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number.parseInt(drawCountDraft, 10);
+                      const clamped = Number.isFinite(parsed)
+                        ? Math.max(1, Math.min(parsed, Math.max(1, availablePool.length)))
+                        : 1;
+                      setDrawCount(clamped);
+                      setDrawCountDraft(String(clamped));
                     }}
                     aria-label="กำหนดจำนวนรายการที่จะสุ่มพร้อมกัน"
                   />
@@ -940,7 +990,10 @@ export function RandomizerApp() {
                       type="button"
                       className={`rz-chip-btn${effectiveTeamCount === n ? " is-active" : ""}`}
                       disabled={allItems.length < n}
-                      onClick={() => setTeamCount(n)}
+                      onClick={() => {
+                        setTeamCount(n);
+                        setTeamCountDraft(String(n));
+                      }}
                     >
                       {n} ทีม
                     </button>
@@ -952,10 +1005,22 @@ export function RandomizerApp() {
                     max={maxTeamCount}
                     inputMode="numeric"
                     className="rz-count-input"
-                    value={effectiveTeamCount}
+                    value={teamCountDraft}
                     onChange={(e) => {
-                      const val = Number.parseInt(e.target.value, 10);
-                      setTeamCount(Number.isFinite(val) ? Math.max(2, Math.min(val, maxTeamCount)) : 2);
+                      const raw = e.target.value;
+                      setTeamCountDraft(raw);
+                      const val = Number.parseInt(raw, 10);
+                      if (Number.isFinite(val) && val >= 2) {
+                        setTeamCount(Math.min(val, maxTeamCount));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number.parseInt(teamCountDraft, 10);
+                      const clamped = Number.isFinite(parsed)
+                        ? Math.max(2, Math.min(parsed, maxTeamCount))
+                        : 2;
+                      setTeamCount(clamped);
+                      setTeamCountDraft(String(clamped));
                     }}
                     aria-label="กำหนดจำนวนทีม"
                   />
@@ -1192,8 +1257,11 @@ export function RandomizerApp() {
                 <button
                   key={preset.id}
                   type="button"
+                  disabled={spinning}
                   className={`rz-preset-chip${activePresetId === preset.id ? " is-active" : ""}`}
                   onClick={() => {
+                    if (spinning) return;
+                    cancelPendingDraw();
                     setRawText(preset.items.join("\n"));
                     setActivePresetId(preset.id);
                     setWinners([]);
@@ -1223,6 +1291,7 @@ export function RandomizerApp() {
               <input
                 type="file"
                 accept=".xlsx,.csv,.tsv,.txt"
+                disabled={spinning}
                 onChange={handleFileInputChange}
                 className="sr-only"
               />
@@ -1337,7 +1406,7 @@ export function RandomizerApp() {
                   type="button"
                   className="rz-mini-tool-btn"
                   onClick={handleSortList}
-                  disabled={allItems.length < 2}
+                  disabled={spinning || allItems.length < 2}
                   aria-label="เรียงรายการตามตัวอักษร"
                   title="เรียง ก–ฮ / A–Z"
                 >
@@ -1347,7 +1416,7 @@ export function RandomizerApp() {
                   type="button"
                   className="rz-mini-tool-btn"
                   onClick={handleShuffleInputList}
-                  disabled={allItems.length < 2}
+                  disabled={spinning || allItems.length < 2}
                   aria-label="สลับลำดับรายการในช่องป้อน"
                   title="สลับแถว"
                 >
@@ -1357,7 +1426,7 @@ export function RandomizerApp() {
                   type="button"
                   className="rz-mini-tool-btn"
                   onClick={handleClearList}
-                  disabled={!rawText.trim()}
+                  disabled={spinning || !rawText.trim()}
                   aria-label="ล้างรายการทั้งหมด"
                   title="ล้างรายการ"
                 >
@@ -1371,6 +1440,7 @@ export function RandomizerApp() {
               rows={11}
               className="rz-textarea"
               value={rawText}
+              disabled={spinning}
               onChange={(e) => handleTextareaChange(e.target.value)}
               placeholder="พิมพ์หรือวางรายชื่อ บรรทัดละ 1 รายการ…"
               spellCheck={false}
@@ -1391,6 +1461,7 @@ export function RandomizerApp() {
               <input
                 type="checkbox"
                 checked={deduplicate}
+                disabled={spinning}
                 onChange={(e) => setDeduplicate(e.target.checked)}
               />
               <span>ตัดรายการซ้ำอัตโนมัติ</span>
@@ -1401,6 +1472,7 @@ export function RandomizerApp() {
                 <input
                   type="checkbox"
                   checked={excludeWinners}
+                  disabled={spinning}
                   onChange={(e) => setExcludeWinners(e.target.checked)}
                 />
                 <span>ไม่สุ่มซ้ำผู้ที่ได้รับเลือกแล้ว</span>
@@ -1457,13 +1529,13 @@ export function RandomizerApp() {
         {...({ closedby: "any" } as Record<string, string>)}
       >
         <div className="rz-present-shell">
-          <WinnerConfetti burstKey={presentOpen ? confettiKey : 0} />
+          <WinnerConfetti burstKey={presentConfettiKey} />
 
           <header className="rz-present-head">
             <div>
-              <h1 id={presentTitleId} className="rz-present-title">
+              <h2 id={presentTitleId} className="rz-present-title">
                 {mode === "wheel" ? "วงล้อสุ่มผู้โชคดี" : "จับฉลากผู้โชคดี"}
-              </h1>
+              </h2>
               <p className="rz-present-sub rz-num">
                 เหลือในกอง {availablePool.length.toLocaleString()} / {allItems.length.toLocaleString()} รายการ
               </p>

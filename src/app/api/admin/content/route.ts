@@ -7,6 +7,7 @@ import { contentBlockSchema } from "@/core/content/document";
 import { getOwnerSession } from "@/lib/auth";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { hasTrustedOrigin } from "@/lib/request-security";
+import { optionalSafeUrlSchema } from "@/lib/safe-url";
 
 const draftSchema = z.object({
   id: z.string().cuid().optional(),
@@ -18,7 +19,7 @@ const draftSchema = z.object({
   coverMediaId: z.string().max(60).optional(),
   seoTitle: z.string().max(160).optional(),
   seoDescription: z.string().max(320).optional(),
-  ogImageUrl: z.string().max(2000).optional(),
+  ogImageUrl: optionalSafeUrlSchema,
   tags: z.array(z.string().max(80)).max(20),
   visibility: z.enum(["private", "unlisted", "public"]),
   contentType: z.enum(["QUICK_NOTE", "KNOWLEDGE_NOTE", "TUTORIAL", "ARTICLE", "CODE_SNIPPET", "TROUBLESHOOTING", "CHEAT_SHEET", "REFERENCE", "LEARNING_LOG", "PROJECT_NOTE", "CASE_STUDY", "CHECKLIST"]),
@@ -41,6 +42,9 @@ export async function POST(request: Request) {
     revalidatePath("/");
     revalidatePath("/knowledge");
     revalidatePath(`/knowledge/${saved.slug}`);
+    if (saved.previousSlug && saved.previousSlug !== saved.slug) {
+      revalidatePath(`/knowledge/${saved.previousSlug}`);
+    }
     revalidatePath("/categories");
     revalidatePath("/categories/[slug]", "page");
     revalidatePath("/tags");
@@ -50,6 +54,8 @@ export async function POST(request: Request) {
     revalidatePath("/collections");
     revalidatePath("/collections/[slug]", "page");
     revalidatePath("/sitemap.xml");
+    revalidatePath("/rss.xml");
+    revalidatePath("/llms.txt");
     revalidatePath("/admin");
     revalidatePath("/admin/content");
     return NextResponse.json(saved);
