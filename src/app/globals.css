@@ -18,6 +18,8 @@
   --body-font: var(--font-sans);
   --content-width: 760px;
   --radius: 18px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   color-scheme: light;
 }
 
@@ -2254,5 +2256,1278 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
     transform: none !important;
   }
 }
+
+/* =========================================================
+   Typing Studio (4-Language Lesson & Arcade Tool)
+   Motion rules follow emil-design-eng (frequency-gated)
+   ========================================================= */
+.ts-studio {
+  padding-bottom: 84px;
+  display: grid;
+  gap: 18px;
+}
+
+.ts-pressable {
+  transition: transform 160ms var(--ease-out), background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.ts-pressable:active {
+  transform: scale(0.97);
+}
+
+.ts-top-chrome {
+  display: grid;
+  gap: 12px;
+  transition: opacity 200ms ease;
+}
+.ts-studio.is-focus-dim .ts-top-chrome,
+.ts-studio.is-focus-dim .ts-lesson-bar {
+  opacity: 0.48;
+}
+.ts-studio.is-focus-dim .ts-top-chrome:hover,
+.ts-studio.is-focus-dim .ts-lesson-bar:hover,
+.ts-studio.is-focus-dim .ts-top-chrome:focus-within,
+.ts-studio.is-focus-dim .ts-lesson-bar:focus-within {
+  opacity: 1;
+}
+
+.ts-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ts-segmented-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+  flex-wrap: wrap;
+}
+
+.ts-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 13px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ts-seg-btn.is-active {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.ts-lang-code {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  font-family: var(--font-mono), monospace;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.ts-seg-btn.is-active .ts-lang-code {
+  background: var(--accent-soft);
+  color: color-mix(in srgb, var(--accent) 82%, #000);
+}
+
+.ts-sub-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ts-sub-left,
+.ts-sub-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ts-layout-badge {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.ts-mini-switch {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.ts-mini-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--ease-out);
+}
+.ts-mini-btn:active {
+  transform: scale(0.97);
+}
+.ts-mini-btn.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.ts-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+.ts-chip-btn:active {
+  transform: scale(0.97);
+}
+.ts-chip-btn.is-active {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+  background: var(--accent-soft);
+  color: color-mix(in srgb, var(--accent) 78%, #000);
+}
+
+.ts-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: color-mix(in srgb, var(--accent) 80%, #000);
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+/* Lesson Ribbon & Drawer */
+.ts-lesson-bar {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-soft);
+  display: grid;
+  gap: 14px;
+  transition: opacity 200ms ease;
+}
+.ts-lesson-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.ts-lesson-current-meta {
+  display: grid;
+  gap: 4px;
+}
+.ts-lesson-chapter-tag {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.ts-lesson-title {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+.ts-lesson-subtitle {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.ts-lesson-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ts-star-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: #b76e14;
+  font-size: 0.84rem;
+}
+.ts-star-counter strong {
+  color: var(--ink);
+}
+
+.ts-focus-keys-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.ts-focus-keys-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.ts-focus-keys-list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ts-focus-kbd {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.ts-lesson-map {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 18px;
+  animation: tsPanelIn 200ms var(--ease-out) backwards;
+}
+@keyframes tsPanelIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(-4px);
+  }
+}
+
+.ts-weak-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: 14px;
+  background: var(--accent-soft);
+}
+.ts-weak-banner strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+.ts-weak-banner p {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.ts-btn-sm {
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 0.82rem;
+}
+
+.ts-chapter-groups {
+  display: grid;
+  gap: 18px;
+}
+.ts-chapter-group {
+  display: grid;
+  gap: 10px;
+}
+.ts-chapter-heading {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+.ts-lesson-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+.ts-lesson-card {
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+  display: grid;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), border-color 160ms ease, background-color 160ms ease;
+}
+.ts-lesson-card:active {
+  transform: scale(0.98);
+}
+.ts-lesson-card.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ts-lesson-card.is-cleared:not(.is-selected) {
+  background: #f9fbf8;
+  border-color: #c8dfc9;
+}
+.ts-lesson-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ts-lesson-num {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.ts-lesson-stars {
+  display: inline-flex;
+  gap: 2px;
+}
+.ts-lesson-stars .star-filled {
+  color: #e28a1d;
+}
+.ts-lesson-stars .star-empty {
+  color: #d6cebf;
+}
+.ts-lesson-card-title {
+  font-size: 0.88rem;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.ts-lesson-card-meta {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* Stage & Live HUD */
+.ts-stage-wrapper {
+  display: grid;
+  gap: 14px;
+}
+.ts-hud-strip,
+.ts-arcade-hud {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  gap: 10px;
+  align-items: stretch;
+}
+.ts-arcade-hud {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ts-hud-metric {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  text-align: center;
+  display: grid;
+  gap: 2px;
+}
+.ts-hud-metric strong {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 1.45rem;
+  font-weight: 850;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.ts-hud-metric span {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+.ts-hud-combo.is-hot {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+  background: var(--accent-soft);
+}
+.ts-hud-combo.is-hot strong {
+  color: color-mix(in srgb, var(--accent) 82%, #000);
+}
+
+.ts-reset-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ts-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.ts-progress-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 140ms var(--ease-out);
+}
+
+.ts-layout-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid #e6b89c;
+  border-radius: 12px;
+  background: #fff3eb;
+  color: #8f320d;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+/* Main Typing Prompt Box */
+.ts-prompt-stage {
+  position: relative;
+  min-height: 170px;
+  padding: 26px 28px;
+  border: 2px solid var(--line);
+  border-radius: 20px;
+  background: #fffdfa;
+  cursor: text;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.ts-prompt-stage.is-focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ts-prompt-stage.is-finished {
+  border-color: #9dcba7;
+  background: #f8fcf9;
+}
+
+.ts-hidden-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  left: 16px;
+  top: 16px;
+  pointer-events: none;
+}
+
+/* Direct Text Rendering (instant 0ms char colors per frequency gate) */
+.ts-direct-text {
+  font-size: clamp(1.3rem, 2.2vw, 1.62rem);
+  line-height: 2.2;
+  letter-spacing: 0.015em;
+  user-select: none;
+  word-break: break-word;
+}
+.ts-prompt-stage.lang-th .ts-direct-text {
+  line-height: 2.45;
+  font-size: clamp(1.38rem, 2.3vw, 1.72rem);
+}
+.ts-char-pending {
+  color: color-mix(in srgb, var(--muted) 76%, transparent);
+}
+.ts-char-ok {
+  color: #166534;
+  background: #e6f6ec;
+  border-radius: 3px;
+}
+.ts-char-err {
+  color: #a61c1c;
+  background: #fde8e8;
+  border-radius: 3px;
+  text-decoration: underline wavy #d94848;
+  text-underline-offset: 4px;
+}
+.ts-char-current {
+  color: var(--ink);
+  font-weight: 700;
+  background: var(--accent-soft);
+  border-bottom: 3px solid var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+
+/* CJK Meaning Banner & Word Cards */
+.ts-cjk-meaning-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.ts-cjk-meaning-word {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+.ts-cjk-meaning-sep {
+  color: var(--muted);
+}
+.ts-cjk-meaning-th {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--accent) 80%, #000);
+}
+.ts-ime-composing-pill,
+.ts-wrong-key-pill {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.ts-ime-composing-pill {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.ts-wrong-key-pill {
+  background: #fde8e8;
+  color: #9e1c1c;
+}
+.ts-wrong-key-pill kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #fff;
+  border: 1px solid #e7b5b5;
+  font-family: var(--font-mono), monospace;
+}
+
+.ts-cjk-words-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 12px;
+  align-items: flex-start;
+  user-select: none;
+}
+.ts-cjk-word-card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+.ts-cjk-word-card.is-active {
+  border-color: var(--accent);
+  background: #fffaf3;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ts-cjk-word-card.is-done {
+  border-color: #b7dfc1;
+  background: #f2faf4;
+}
+.ts-cjk-units-row {
+  display: inline-flex;
+  gap: 6px;
+}
+.ts-cjk-unit {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 44px;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+.ts-cjk-unit.is-current {
+  background: var(--accent-soft);
+}
+.ts-cjk-unit.is-done .ts-cjk-hanzi {
+  color: #166534;
+}
+.ts-cjk-unit.is-err .ts-cjk-hanzi {
+  color: #a61c1c;
+}
+.ts-cjk-ruby {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.ts-cjk-unit.is-current .ts-cjk-ruby {
+  color: color-mix(in srgb, var(--accent) 82%, #000);
+}
+.ts-cjk-hanzi {
+  font-size: 1.75rem;
+  font-weight: 750;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.ts-cjk-roman-progress {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  min-height: 18px;
+}
+.ts-roman-typed {
+  color: #166534;
+}
+.ts-roman-next {
+  color: var(--ink);
+  border-bottom: 2px solid var(--accent);
+}
+.ts-roman-next.is-err {
+  color: #a61c1c;
+  background: #fde8e8;
+  border-bottom-color: #d94848;
+  border-radius: 3px;
+}
+.ts-roman-rest,
+.ts-roman-muted {
+  color: color-mix(in srgb, var(--muted) 72%, transparent);
+}
+.ts-roman-done {
+  color: #166534;
+}
+.ts-cjk-word-meaning {
+  font-size: 0.73rem;
+  color: var(--muted);
+  max-width: 140px;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.ts-focus-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+}
+.ts-focus-prompt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+/* Virtual Keyboard */
+.ts-keyboard-shell {
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface-soft);
+  display: grid;
+  gap: 12px;
+  user-select: none;
+}
+.ts-finger-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.ts-finger-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  display: inline-block;
+}
+.ts-finger-hint strong {
+  color: var(--ink);
+}
+.ts-next-key-chip {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+.ts-next-key-chip kbd {
+  min-width: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 800;
+  text-align: center;
+}
+
+.ts-keyboard-grid {
+  display: grid;
+  gap: 6px;
+  max-width: 820px;
+  width: 100%;
+  margin-inline: auto;
+}
+.ts-kb-row {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+.ts-key {
+  position: relative;
+  height: 46px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-bottom: 3px solid color-mix(in srgb, var(--line) 85%, #8a7f6d);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: transform 75ms var(--ease-out), background-color 90ms ease, border-color 90ms ease;
+}
+.ts-key.is-mod {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+.ts-key-sub {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  font-size: 0.62rem;
+  color: color-mix(in srgb, var(--muted) 75%, transparent);
+  line-height: 1;
+}
+.ts-key-main {
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.ts-key.has-bump::after {
+  content: "";
+  position: absolute;
+  bottom: 5px;
+  width: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+/* Subtle 8-finger color accents on top bar of keys */
+.ts-key.finger-l-pinky,
+.ts-finger-dot.finger-l-pinky { --f-col: #e07a5f; }
+.ts-key.finger-l-ring,
+.ts-finger-dot.finger-l-ring { --f-col: #e9a342; }
+.ts-key.finger-l-middle,
+.ts-finger-dot.finger-l-middle { --f-col: #6ba368; }
+.ts-key.finger-l-index,
+.ts-finger-dot.finger-l-index { --f-col: #4b8ec2; }
+.ts-key.finger-r-index,
+.ts-finger-dot.finger-r-index { --f-col: #5d7bd5; }
+.ts-key.finger-r-middle,
+.ts-finger-dot.finger-r-middle { --f-col: #6ba368; }
+.ts-key.finger-r-ring,
+.ts-finger-dot.finger-r-ring { --f-col: #e9a342; }
+.ts-key.finger-r-pinky,
+.ts-finger-dot.finger-r-pinky { --f-col: #e07a5f; }
+.ts-key.finger-thumb,
+.ts-finger-dot.finger-thumb { --f-col: #8a8175; }
+
+.ts-finger-dot {
+  background: var(--f-col, var(--accent));
+}
+.ts-key:not(.is-mod) {
+  box-shadow: inset 0 3px 0 color-mix(in srgb, var(--f-col, transparent) 24%, transparent);
+}
+
+.ts-key.is-target,
+.ts-key.is-shift-target {
+  background: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 82%, #000);
+  color: #fff;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.ts-key.is-target .ts-key-sub,
+.ts-key.is-shift-target .ts-key-sub {
+  color: color-mix(in srgb, #fff 78%, transparent);
+}
+.ts-key.is-shift-target {
+  background: color-mix(in srgb, var(--accent) 82%, #000);
+}
+.ts-key.is-pressed {
+  transform: translateY(2px) scale(0.97);
+  background: var(--surface-2);
+}
+.ts-key.is-target.is-pressed {
+  background: color-mix(in srgb, var(--accent) 88%, #000);
+}
+
+/* Post-session Key Heatmap */
+.ts-key.heat-ok {
+  background: #eaf7ee;
+  border-color: #a9d9b6;
+}
+.ts-key.heat-warn {
+  background: #fff3db;
+  border-color: #ebb75a;
+}
+.ts-key.heat-hot {
+  background: #fde8e8;
+  border-color: #e07a7a;
+  color: #8f1d1d;
+}
+
+.ts-ime-guide-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+.ts-ime-guide-note strong {
+  color: var(--ink);
+}
+.ts-ime-guide-note svg {
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Result Summary Card (Delight Budget — rare milestone moment) */
+.ts-result-card {
+  padding: 24px 26px;
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--line));
+  border-radius: 20px;
+  background: linear-gradient(180deg, #fffaf2 0%, var(--surface-soft) 100%);
+  display: grid;
+  gap: 18px;
+  animation: tsResultEnter 240ms var(--ease-out) backwards;
+}
+@keyframes tsResultEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(6px);
+  }
+}
+
+.ts-result-header {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.ts-result-stars {
+  display: inline-flex;
+  gap: 6px;
+}
+.ts-result-star {
+  display: inline-grid;
+  place-items: center;
+  animation: tsStarPop 260ms var(--ease-out) backwards;
+}
+.ts-result-star.is-earned {
+  color: #e58e1a;
+}
+.ts-result-star.is-muted {
+  color: #d6cebf;
+}
+@keyframes tsStarPop {
+  from {
+    opacity: 0;
+    transform: scale(0.85) translateY(6px);
+  }
+}
+
+.ts-result-title-group {
+  display: grid;
+  gap: 4px;
+}
+.ts-result-title-group h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+.ts-result-badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ts-new-best-pill,
+.ts-combo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+.ts-new-best-pill {
+  background: var(--accent);
+  color: #fff;
+}
+.ts-combo-pill {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.ts-result-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.ts-result-stat {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  text-align: center;
+}
+.ts-result-stat strong {
+  display: block;
+  font-size: 1.45rem;
+  font-weight: 850;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.ts-result-stat span {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.ts-weak-keys-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+.ts-weak-keys-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.ts-weak-keys-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ts-weak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid #ecc0c0;
+  border-radius: 10px;
+  background: #fff5f5;
+  font-size: 0.78rem;
+  color: #9e1c1c;
+}
+.ts-weak-chip kbd {
+  font-weight: 800;
+  font-size: 0.88rem;
+}
+
+.ts-result-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Arcade 60s Combo Rush */
+.ts-arcade-panel {
+  display: grid;
+  gap: 16px;
+}
+.ts-arcade-splash {
+  padding: 36px 26px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface-soft);
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.ts-arcade-splash h3 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+.ts-arcade-splash p {
+  margin: 0;
+  max-width: 54ch;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+.ts-arcade-stage {
+  padding: 28px 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: #fffdfa;
+  display: grid;
+  gap: 22px;
+}
+.ts-arcade-conveyor {
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  text-align: center;
+}
+.ts-arcade-word-active {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  padding: 16px 28px;
+  border: 2px solid var(--accent);
+  border-radius: 18px;
+  background: #fffaf3;
+  min-width: min(320px, 100%);
+}
+.ts-arcade-ruby {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--accent) 82%, #000);
+}
+.ts-arcade-main-word {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 850;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.ts-arcade-meaning {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.ts-arcade-upcoming {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.ts-arcade-next-chip {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ts-arcade-next-chip small {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.74rem;
+  opacity: 0.8;
+}
+.ts-arcade-input-row {
+  display: flex;
+  gap: 10px;
+  max-width: 520px;
+  width: 100%;
+  margin-inline: auto;
+}
+.ts-arcade-input {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 2px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-weight: 700;
+  text-align: center;
+  transition: border-color 140ms ease;
+}
+.ts-arcade-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.ts-arcade-input.is-err {
+  border-color: #d94848;
+  background: #fff5f5;
+}
+
+/* Free Practice Bar */
+.ts-free-bar {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-soft);
+}
+.ts-free-presets {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ts-custom-text-box {
+  display: grid;
+  gap: 6px;
+}
+.ts-custom-text-box label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.ts-custom-text-box textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.94rem;
+  resize: vertical;
+}
+
+/* Hover gating: pointer:fine only (per emil-design-eng) */
+@media (hover: hover) and (pointer: fine) {
+  .ts-seg-btn:not(.is-active):hover {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--surface-soft) 55%, transparent);
+  }
+  .ts-chip-btn:hover,
+  .ts-reset-icon-btn:hover {
+    border-color: var(--accent);
+  }
+  .ts-lesson-card:not(.is-selected):hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+}
+
+/* Responsive Typing Studio */
+@media (max-width: 820px) {
+  .ts-hud-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ts-reset-icon-btn {
+    grid-column: 1 / -1;
+    min-height: 40px;
+  }
+  .ts-arcade-hud,
+  .ts-result-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ts-prompt-stage {
+    padding: 20px 18px;
+  }
+  .ts-keyboard-shell {
+    padding: 12px 10px;
+  }
+  .ts-key {
+    height: 38px;
+  }
+  .ts-key-main {
+    font-size: 0.78rem;
+  }
+  .ts-key-sub {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .ts-lang-name {
+    display: none;
+  }
+  .ts-arcade-input-row {
+    flex-direction: column;
+  }
+  .ts-keyboard-grid {
+    gap: 4px;
+  }
+  .ts-kb-row {
+    gap: 3px;
+  }
+}
+
+/* Reduced motion: gentler fade-only fallback, never drop state legibility */
+@media (prefers-reduced-motion: reduce) {
+  .ts-lesson-map,
+  .ts-result-card,
+  .ts-result-star {
+    animation-name: tsFadeOnly;
+    animation-duration: 180ms;
+    animation-delay: 0ms !important;
+  }
+  .ts-pressable:active,
+  .ts-key.is-pressed,
+  .ts-lesson-card:hover {
+    transform: none;
+  }
+  @keyframes tsFadeOnly {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
 
 
