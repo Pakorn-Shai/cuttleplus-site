@@ -54,7 +54,27 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .icon-button:hover { border-color: var(--accent); color: var(--accent-text); }
 
 /* Public shell */
-.public-theme { position: relative; min-height: 100vh; color: var(--ink); background: var(--surface); font-family: var(--body-font); transition: color .25s ease, background-color .25s ease; }
+.public-theme {
+  --surface: var(--theme-surface, #F7F5F0);
+  --surface-2: var(--theme-surface-2, #E8DFD0);
+  --surface-soft: var(--theme-surface-soft, #FBF9F5);
+  --ink: var(--theme-ink, #252525);
+  --muted: var(--theme-muted, #5C5852);
+  --line: var(--theme-line, #E2D9C8);
+  --accent: var(--theme-accent, #F28C38);
+  --accent-soft: var(--theme-accent-soft, #FDEBD7);
+  --color-background: var(--surface);
+  --color-paper: var(--surface-2);
+  --color-accent: var(--accent);
+  --color-text: var(--ink);
+  --color-secondary: var(--muted);
+  position: relative;
+  min-height: 100vh;
+  color: var(--ink);
+  background: var(--surface);
+  font-family: var(--body-font);
+  transition: color .25s ease, background-color .25s ease;
+}
 .public-header { position: sticky; top: 0; z-index: 20; border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(18px); }
 .public-nav { height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 30px; }
 .brand { display: flex; align-items: center; gap: 10px; font: 800 1.02rem var(--body-font); letter-spacing: -.02em; }
@@ -4922,53 +4942,135 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   color-scheme: light;
 }
 
-:root[data-color-scheme="dark"] {
+:root[data-color-scheme="dark"],
+:root[data-color-scheme="dark"] .public-theme {
   color-scheme: dark;
-  --color-background: #141311;
-  --color-paper: #1E1C19;
-  --color-accent: #F59B4E;
-  --color-text: #F2EFE9;
-  --color-secondary: #B3ACA1;
-  --ink: #F2EFE9;
-  --muted: #B3ACA1;
-  --line: #34302A;
   --surface: #141311;
   --surface-2: #1E1C19;
   --surface-soft: #24211D;
+  --ink: #F2EFE9;
+  --muted: #B3ACA1;
+  --line: #34302A;
   --accent: #F59B4E;
   --accent-text: #FFA960;
   --accent-btn: #C45508;
   --accent-soft: #2E2216;
+  --color-background: var(--surface);
+  --color-paper: var(--surface-2);
+  --color-accent: var(--accent);
+  --color-text: var(--ink);
+  --color-secondary: var(--muted);
+}
+
+:root[data-color-scheme="dark"] .public-theme.theme-editorial {
+  --surface: #161311;
+  --surface-2: #211C18;
+  --surface-soft: #27221D;
+  --line: #3A322B;
+  --accent: #E07A68;
+  --accent-text: #F09585;
+  --accent-btn: #A84434;
+  --accent-soft: #311F1B;
+}
+
+:root[data-color-scheme="dark"] .public-theme.theme-minimal {
+  --surface: #101715;
+  --surface-2: #182320;
+  --surface-soft: #1E2C28;
+  --line: #2C3F39;
+  --accent: #2DD4BF;
+  --accent-text: #5EEAD4;
+  --accent-btn: #0F766E;
+  --accent-soft: #142E2A;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-color-scheme="light"]) {
+  :root:not([data-color-scheme="light"]),
+  :root:not([data-color-scheme="light"]) .public-theme {
     color-scheme: dark;
-    --color-background: #141311;
-    --color-paper: #1E1C19;
-    --color-accent: #F59B4E;
-    --color-text: #F2EFE9;
-    --color-secondary: #B3ACA1;
-    --ink: #F2EFE9;
-    --muted: #B3ACA1;
-    --line: #34302A;
     --surface: #141311;
     --surface-2: #1E1C19;
     --surface-soft: #24211D;
+    --ink: #F2EFE9;
+    --muted: #B3ACA1;
+    --line: #34302A;
     --accent: #F59B4E;
     --accent-text: #FFA960;
     --accent-btn: #C45508;
     --accent-soft: #2E2216;
+    --color-background: var(--surface);
+    --color-paper: var(--surface-2);
+    --color-accent: var(--accent);
+    --color-text: var(--ink);
+    --color-secondary: var(--muted);
   }
 
-  :root:not([data-color-scheme="light"]) .callout.warning {
+  :root:not([data-color-scheme="light"]) .public-theme.theme-editorial {
+    --surface: #161311;
+    --surface-2: #211C18;
+    --surface-soft: #27221D;
+    --line: #3A322B;
+    --accent: #E07A68;
+    --accent-text: #F09585;
+    --accent-btn: #A84434;
+    --accent-soft: #311F1B;
+  }
+
+  :root:not([data-color-scheme="light"]) .public-theme.theme-minimal {
+    --surface: #101715;
+    --surface-2: #182320;
+    --surface-soft: #1E2C28;
+    --line: #2C3F39;
+    --accent: #2DD4BF;
+    --accent-text: #5EEAD4;
+    --accent-btn: #0F766E;
+    --accent-soft: #142E2A;
+  }
+
+  :root:not([data-color-scheme="light"]) .callout.warning,
+  :root:not([data-color-scheme="light"]) .ts-layout-warning {
     background: #332917;
+    border-color: #7c5628;
+    color: #fdba74;
+  }
+
+  :root:not([data-color-scheme="light"]) .char-ok,
+  :root:not([data-color-scheme="light"]) .ts-key.heat-ok {
+    color: #86efac;
+    background: #143322;
+    border-color: #266040;
+  }
+
+  :root:not([data-color-scheme="light"]) .ts-key.heat-warn {
+    color: #fde047;
+    background: #332917;
+    border-color: #7c5628;
+  }
+
+  :root:not([data-color-scheme="light"]) .char-err,
+  :root:not([data-color-scheme="light"]) .ts-weak-chip {
+    color: #fca5a5;
+    background: #3d1b1b;
+    border-color: #7f2d2d;
   }
 
   :root:not([data-color-scheme="light"]) .ts-arcade-input.is-err {
     background: #381B1B;
   }
 
+  :root:not([data-color-scheme="light"]) .resume-paper,
+  :root:not([data-color-scheme="light"]) .typing-input-wrap textarea,
+  :root:not([data-color-scheme="light"]) .ts-focus-kbd,
+  :root:not([data-color-scheme="light"]) .ts-lesson-card,
+  :root:not([data-color-scheme="light"]) .ts-prompt-stage,
+  :root:not([data-color-scheme="light"]) .ts-wrong-key-pill kbd,
+  :root:not([data-color-scheme="light"]) .ts-cjk-word-card.is-active,
+  :root:not([data-color-scheme="light"]) .ts-focus-prompt-pill,
+  :root:not([data-color-scheme="light"]) .ts-key,
+  :root:not([data-color-scheme="light"]) .ts-result-stat,
+  :root:not([data-color-scheme="light"]) .ts-arcade-stage,
+  :root:not([data-color-scheme="light"]) .ts-arcade-word-active,
+  :root:not([data-color-scheme="light"]) .ts-custom-text-box textarea,
   :root:not([data-color-scheme="light"]) .rz-textarea,
   :root:not([data-color-scheme="light"]) .rz-count-input,
   :root:not([data-color-scheme="light"]) .rz-select-field select {
@@ -4977,14 +5079,50 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   }
 }
 
-:root[data-color-scheme="dark"] .callout.warning {
+:root[data-color-scheme="dark"] .callout.warning,
+:root[data-color-scheme="dark"] .ts-layout-warning {
   background: #332917;
+  border-color: #7c5628;
+  color: #fdba74;
+}
+
+:root[data-color-scheme="dark"] .char-ok,
+:root[data-color-scheme="dark"] .ts-key.heat-ok {
+  color: #86efac;
+  background: #143322;
+  border-color: #266040;
+}
+
+:root[data-color-scheme="dark"] .ts-key.heat-warn {
+  color: #fde047;
+  background: #332917;
+  border-color: #7c5628;
+}
+
+:root[data-color-scheme="dark"] .char-err,
+:root[data-color-scheme="dark"] .ts-weak-chip {
+  color: #fca5a5;
+  background: #3d1b1b;
+  border-color: #7f2d2d;
 }
 
 :root[data-color-scheme="dark"] .ts-arcade-input.is-err {
   background: #381B1B;
 }
 
+:root[data-color-scheme="dark"] .resume-paper,
+:root[data-color-scheme="dark"] .typing-input-wrap textarea,
+:root[data-color-scheme="dark"] .ts-focus-kbd,
+:root[data-color-scheme="dark"] .ts-lesson-card,
+:root[data-color-scheme="dark"] .ts-prompt-stage,
+:root[data-color-scheme="dark"] .ts-wrong-key-pill kbd,
+:root[data-color-scheme="dark"] .ts-cjk-word-card.is-active,
+:root[data-color-scheme="dark"] .ts-focus-prompt-pill,
+:root[data-color-scheme="dark"] .ts-key,
+:root[data-color-scheme="dark"] .ts-result-stat,
+:root[data-color-scheme="dark"] .ts-arcade-stage,
+:root[data-color-scheme="dark"] .ts-arcade-word-active,
+:root[data-color-scheme="dark"] .ts-custom-text-box textarea,
 :root[data-color-scheme="dark"] .rz-textarea,
 :root[data-color-scheme="dark"] .rz-count-input,
 :root[data-color-scheme="dark"] .rz-select-field select {
@@ -5073,6 +5211,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   color: var(--ink);
 }
 .contact-form input,
+.contact-form select,
 .contact-form textarea {
   width: 100%;
   padding: 10px 13px;

@@ -37,7 +37,11 @@ export function ContactForm({ contactEmail }: { contactEmail?: string }) {
   return (
     <section className="contact-form-card" aria-labelledby="contact-form-heading">
       <h2 id="contact-form-heading">ส่งข้อความติดต่อ</h2>
-      <p className="muted">กรอกรายละเอียดด้านล่างเพื่อเปิดอีเมลพร้อมข้อความทันที หรือคัดลอกข้อความไปส่งในช่องทางที่สะดวก</p>
+      <p className="muted">
+        {contactEmail
+          ? "กรอกรายละเอียดด้านล่างเพื่อเปิดอีเมลพร้อมข้อความทันที หรือคัดลอกข้อความไปส่งในช่องทางที่สะดวก"
+          : "กรอกรายละเอียดด้านล่างเพื่อจัดรูปแบบข้อความ แล้วกดคัดลอกไปส่งผ่านช่องทางติดต่อที่สะดวกได้เลยครับ"}
+      </p>
       <form className="contact-form" onSubmit={handleSubmit}>
         <div className="contact-form-row">
           <label htmlFor="contact-name">
