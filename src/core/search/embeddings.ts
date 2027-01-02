@@ -1,18 +1,28 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { parseStoredDocument } from "@/core/content/document";
 
-const EMBEDDING_MODEL = "text-embedding-3-small";
-const EMBEDDING_DIMENSIONS = 1536;
+const EXTERNAL_EMBEDDING_MODEL = "text-embedding-3-small";
+const FALLBACK_EMBEDDING_MODEL = "local-hash-256";
+
+export interface EmbeddingResult {
+  vector: number[];
+  model: string;
+}
 
 /**
- * Generate an embedding vector for text using Typhoon's embedding-compatible endpoint.
- * Falls back to a simple TF-based approach if the API is not available.
+ * Generate an embedding vector for text.
+ * Uses Typhoon's embedding-compatible endpoint when explicitly permitted and configured,
+ * otherwise falls back to a deterministic local TF-style hash vector.
  */
-export async function generateEmbedding(text: string): Promise<number[]> {
-  const apiKey = process.env.TYPHOON_API_KEY;
-  if (!apiKey) return simpleEmbedding(text);
+export async function generateEmbeddingWithModel(
+  text: string,
+  options: { allowExternalApi?: boolean } = { allowExternalApi: true },
+): Promise<EmbeddingResult> {
+  const apiKey = options.allowExternalApi ? process.env.TYPHOON_API_KEY : undefined;
+  if (!apiKey) {
+    return { vector: simpleEmbedding(text), model: FALLBACK_EMBEDDING_MODEL };
+  }
 
   try {
     const baseUrl = (process.env.TYPHOON_BASE_URL || "https://api.opentyphoon.ai/v1").replace(/\/$/, "");
@@ -23,40 +33,59 @@ export async function generateEmbedding(text: string): Promise<number[]> {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "text-embedding-3-small",
+        model: EXTERNAL_EMBEDDING_MODEL,
         input: text.slice(0, 8000),
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(15_000),
     });
 
-    if (!response.ok) return simpleEmbedding(text);
+    if (!response.ok) {
+      return { vector: simpleEmbedding(text), model: FALLBACK_EMBEDDING_MODEL };
+    }
 
     const payload = (await response.json()) as { data?: { embedding: number[] }[] };
-    return payload.data?.[0]?.embedding || simpleEmbedding(text);
+    const vector = payload.data?.[0]?.embedding;
+    if (Array.isArray(vector) && vector.length > 0) {
+      return { vector, model: EXTERNAL_EMBEDDING_MODEL };
+    }
+    return { vector: simpleEmbedding(text), model: FALLBACK_EMBEDDING_MODEL };
   } catch {
-    return simpleEmbedding(text);
+    return { vector: simpleEmbedding(text), model: FALLBACK_EMBEDDING_MODEL };
   }
 }
 
+export async function generateEmbedding(
+  text: string,
+  options: { allowExternalApi?: boolean } = { allowExternalApi: true },
+): Promise<number[]> {
+  const { vector } = await generateEmbeddingWithModel(text, options);
+  return vector;
+}
+
 /**
- * Simple TF-IDF-like embedding for fallback when API is unavailable.
- * Uses character n-grams to create a sparse vector representation.
+ * Deterministic bag-of-words / character bigram hash vector for fast local fallback.
+ * Handles both English word tokens and Thai/CJK scripts cleanly.
  */
 function simpleEmbedding(text: string): number[] {
   const normalized = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
   const words = normalized.split(" ").filter(Boolean);
 
-  // Create a bag-of-words vector using word hashes
-  const vector = new Array(256).fill(0);
+  const vector = new Array<number>(256).fill(0);
   for (const word of words) {
     const hash = simpleHash(word) % 256;
     vector[hash] += 1;
+    // Also add 3-char overlapping n-grams so Thai/CJK compounds match substrings
+    if (word.length >= 4) {
+      for (let i = 0; i <= Math.min(word.length - 3, 24); i += 1) {
+        const gram = word.slice(i, i + 3);
+        vector[simpleHash(gram) % 256] += 0.5;
+      }
+    }
   }
 
-  // Normalize
   const magnitude = Math.sqrt(vector.reduce((sum, v) => sum + v * v, 0));
   if (magnitude > 0) {
-    for (let i = 0; i < vector.length; i++) {
+    for (let i = 0; i < vector.length; i += 1) {
       vector[i] /= magnitude;
     }
   }
@@ -66,7 +95,7 @@ function simpleEmbedding(text: string): number[] {
 
 function simpleHash(str: string): number {
   let hash = 0;
-  for (let i = 0; i < str.length; i++) {
+  for (let i = 0; i < str.length; i += 1) {
     const char = str.charCodeAt(i);
     hash = ((hash << 5) - hash) + char;
     hash |= 0;
@@ -78,22 +107,19 @@ function simpleHash(str: string): number {
  * Compute cosine similarity between two vectors.
  */
 export function cosineSimilarity(a: number[], b: number[]): number {
-  if (a.length !== b.length) {
-    // Pad the shorter vector
-    const maxLen = Math.max(a.length, b.length);
-    const paddedA = [...a, ...new Array(maxLen - a.length).fill(0)];
-    const paddedB = [...b, ...new Array(maxLen - b.length).fill(0)];
-    return cosineSimilarity(paddedA, paddedB);
-  }
+  const maxLen = Math.max(a.length, b.length);
+  if (maxLen === 0) return 0;
 
   let dotProduct = 0;
   let normA = 0;
   let normB = 0;
 
-  for (let i = 0; i < a.length; i++) {
-    dotProduct += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
+  for (let i = 0; i < maxLen; i += 1) {
+    const va = a[i] ?? 0;
+    const vb = b[i] ?? 0;
+    dotProduct += va * vb;
+    normA += va * va;
+    normB += vb * vb;
   }
 
   if (normA === 0 || normB === 0) return 0;
@@ -101,56 +127,74 @@ export function cosineSimilarity(a: number[], b: number[]): number {
 }
 
 /**
- * Create or update embedding for a content item.
+ * Create or update embedding for a content item using its rendered plainText.
  */
 export async function embedContent(contentId: string): Promise<void> {
-  const content = await prisma.content.findUnique({ where: { id: contentId } });
+  const content = await prisma.content.findUnique({
+    where: { id: contentId },
+    select: { id: true, title: true, excerpt: true, plainText: true, deletedAt: true },
+  });
   if (!content || content.deletedAt) return;
 
-  const stored = parseStoredDocument(content.contentJson);
-  const text = `${content.title}\n${content.excerpt ?? ""}\n${stored.readerBlocks.map((b) => {
-    if ("text" in b && typeof b.text === "string") return b.text;
-    if ("code" in b && typeof b.code === "string") return b.code;
-    if ("items" in b && Array.isArray(b.items)) return b.items.join(" ");
-    return "";
-  }).join("\n")}`;
-
-  const embedding = await generateEmbedding(text);
+  const text = `${content.title}\n${content.excerpt ?? ""}\n${content.plainText}`.trim();
+  const { vector, model } = await generateEmbeddingWithModel(text, { allowExternalApi: true });
 
   await prisma.contentEmbedding.upsert({
     where: { contentId },
-    update: { embedding, model: EMBEDDING_MODEL },
-    create: { contentId, embedding, model: EMBEDDING_MODEL },
+    update: { embedding: vector, model },
+    create: { contentId, embedding: vector, model },
   });
 }
 
 /**
  * Search content by semantic similarity.
- * Returns content IDs sorted by relevance.
+ * Falls back to on-the-fly local similarity over published content when embeddings have not yet been generated.
  */
-export async function semanticSearch(query: string, limit = 20): Promise<{ contentId: string; score: number }[]> {
-  const queryEmbedding = await generateEmbedding(query);
+export async function semanticSearch(
+  query: string,
+  limit = 20,
+  options: { allowExternalApi?: boolean } = { allowExternalApi: false },
+): Promise<{ contentId: string; score: number }[]> {
+  const published = await prisma.content.findMany({
+    where: { status: "PUBLISHED", visibility: "PUBLIC", deletedAt: null },
+    select: { id: true, title: true, excerpt: true, plainText: true },
+    orderBy: { updatedAt: "desc" },
+    take: 300,
+  });
+  if (published.length === 0) return [];
 
-  const embeddings = await prisma.contentEmbedding.findMany();
+  const publishedIds = published.map((c) => c.id);
+  const storedEmbeddings = await prisma.contentEmbedding.findMany({
+    where: { contentId: { in: publishedIds } },
+    select: { contentId: true, embedding: true, model: true },
+  });
 
-  // Filter to only published public content
-  const publishedIds = new Set(
-    (await prisma.content.findMany({
-      where: { status: "PUBLISHED", visibility: "PUBLIC", deletedAt: null },
-      select: { id: true },
-    })).map((c) => c.id),
-  );
+  if (storedEmbeddings.length > 0) {
+    const hasExternal = storedEmbeddings.some((e) => e.model === EXTERNAL_EMBEDDING_MODEL);
+    const { vector: queryEmbedding } = await generateEmbeddingWithModel(query, {
+      allowExternalApi: Boolean(options.allowExternalApi && hasExternal),
+    });
 
-  const results = embeddings
-    .filter((e) => publishedIds.has(e.contentId))
-    .map((e) => {
-      const storedEmbedding = e.embedding as number[];
-      const score = cosineSimilarity(queryEmbedding, storedEmbedding);
-      return { contentId: e.contentId, score };
+    const scored = storedEmbeddings
+      .map((e) => {
+        const stored = Array.isArray(e.embedding) ? (e.embedding as number[]) : [];
+        return { contentId: e.contentId, score: cosineSimilarity(queryEmbedding, stored) };
+      })
+      .filter((r) => r.score > 0.1)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+
+    if (scored.length > 0) return scored;
+  }
+
+  // Fallback: compute local hash similarity directly against published content so assistant/search always works
+  const localQuery = simpleEmbedding(query);
+  return published
+    .map((c) => {
+      const docVec = simpleEmbedding(`${c.title} ${c.excerpt ?? ""} ${c.plainText.slice(0, 1500)}`);
+      return { contentId: c.id, score: cosineSimilarity(localQuery, docVec) };
     })
-    .filter((r) => r.score > 0.1)
+    .filter((r) => r.score > 0.08)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
-
-  return results;
 }

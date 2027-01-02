@@ -4,14 +4,11 @@ import { KnowledgeCard } from "@/components/public/knowledge-card";
 import { contentRepository } from "@/core/content/repository";
 import { getSiteSettings } from "@/core/site/settings";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const settings = await getSiteSettings();
-  return {
-    title: `Projects — ${settings.siteName}`,
-    description: "โปรเจกต์และผลงานทั้งหมด",
-    alternates: { canonical: "/projects" },
-  };
-}
+export const metadata: Metadata = {
+  title: "Projects — โปรเจกต์",
+  description: "โปรเจกต์และผลงานทั้งหมด",
+  alternates: { canonical: "/projects" },
+};
 
 export default async function ProjectsPage() {
   const contents = (await contentRepository.listPublic()).filter(

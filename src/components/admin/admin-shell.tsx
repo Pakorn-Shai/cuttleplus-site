@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Archive, BookOpen, Bot, Boxes, Briefcase, FileText, FolderTree, GraduationCap, Image, Inbox, LayoutDashboard, ListOrdered, LogOut, Palette, Settings, Shield, Sparkles, Tags } from "lucide-react";
+import { Archive, BookOpen, Bot, Boxes, Briefcase, FileText, FolderTree, GraduationCap, Image as ImageIcon, Inbox, LayoutDashboard, ListOrdered, LogOut, Palette, SearchCheck, Settings, Shield, Sparkles, Tags } from "lucide-react";
 import type { Route } from "next";
 import { logoutAction } from "@/app/login/actions";
 import { AdminMobileNav } from "./admin-mobile-nav";
@@ -9,6 +9,7 @@ const mainLinks = [
   ["คิวตรวจ & Agent", "/admin/agent", Bot],
   ["กล่องรับเข้า", "/admin/inbox", Inbox],
   ["เนื้อหาทั้งหมด", "/admin/content", FileText],
+  ["ตรวจ SEO", "/admin/content/seo-review", SearchCheck],
 ] as const;
 
 const hubLinks = [
@@ -21,7 +22,7 @@ const manageLinks = [
   ["Series", "/admin/series", ListOrdered],
   ["แท็ก", "/admin/tags", Tags],
   ["ชุดความรู้", "/admin/collections", Boxes],
-  ["คลังสื่อ", "/admin/media", Image],
+  ["คลังสื่อ", "/admin/media", ImageIcon],
   ["AI Workspace", "/admin/ai", Sparkles],
   ["ธีม", "/admin/themes", Palette],
 ] as const;

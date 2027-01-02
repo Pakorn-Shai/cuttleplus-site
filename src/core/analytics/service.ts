@@ -158,11 +158,13 @@ export async function getPageViewSummary(days = 30): Promise<PageViewSummary> {
       take: 60,
       where: { date: { gte: since } },
     }),
-    prisma.pageView.findMany({
-      where: { date: { gte: since } },
-      select: { date: true },
-      orderBy: { date: "asc" },
-    }),
+    prisma.$queryRaw<{ day: string; views: bigint }[]>`
+      SELECT TO_CHAR("date" AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS day, COUNT(*)::bigint AS views
+      FROM "PageView"
+      WHERE "date" >= ${since}
+      GROUP BY day
+      ORDER BY day ASC
+    `,
     prisma.pageView.groupBy({
       by: ["referrer"],
       _count: { referrer: true },
@@ -199,21 +201,27 @@ export async function getPageViewSummary(days = 30): Promise<PageViewSummary> {
     }
   }
 
-  // Only include existing PUBLISHED + PUBLIC articles in Top Articles and articleViews
-  const topArticles: TopArticleView[] = [];
+  // Merge percent-encoded vs decoded Thai slugs so articles never appear duplicated
+  const articleMap = new Map<string, TopArticleView>();
   let articleViews = 0;
   for (const item of topArticlesRaw) {
     const slug = decodeSlug(item.path.replace(/^\/knowledge\//, ""));
     const title = titleBySlug.get(slug);
     if (!title) continue;
     articleViews += item._count.path;
-    topArticles.push({
-      path: item.path,
-      slug,
-      title,
-      views: item._count.path,
-    });
+    const existing = articleMap.get(slug);
+    if (existing) {
+      existing.views += item._count.path;
+    } else {
+      articleMap.set(slug, {
+        path: `/knowledge/${slug}`,
+        slug,
+        title,
+        views: item._count.path,
+      });
+    }
   }
+  const topArticles = [...articleMap.values()].sort((a, b) => b.views - a.views);
 
   function resolvePathLabel(path: string): string | null {
     if (STATIC_PAGE_LABELS[path]) return STATIC_PAGE_LABELS[path];
@@ -253,27 +261,28 @@ export async function getPageViewSummary(days = 30): Promise<PageViewSummary> {
     return decodeSlug(path);
   }
 
-  const topPaths: TopPathView[] = [];
+  const pathMap = new Map<string, TopPathView>();
   for (const item of topPathsRaw) {
     const label = resolvePathLabel(item.path);
     if (!label) continue;
-    topPaths.push({
-      path: item.path,
-      label,
-      views: item._count.path,
-    });
-    if (topPaths.length >= 20) break;
+    const normalizedPath = decodeSlug(item.path);
+    const existing = pathMap.get(normalizedPath);
+    if (existing) {
+      existing.views += item._count.path;
+    } else {
+      pathMap.set(normalizedPath, {
+        path: normalizedPath,
+        label,
+        views: item._count.path,
+      });
+    }
   }
+  const topPaths = [...pathMap.values()].sort((a, b) => b.views - a.views).slice(0, 20);
 
-  // Aggregate views by day in Asia/Bangkok timezone
-  const dayMap = new Map<string, number>();
-  for (const view of viewsByDay) {
-    const day = formatBangkokDateKey(view.date);
-    dayMap.set(day, (dayMap.get(day) ?? 0) + 1);
-  }
-  const dailyViews = Array.from(dayMap.entries())
-    .map(([date, views]) => ({ date, views }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const dailyViews = viewsByDay.map((row) => ({
+    date: row.day,
+    views: Number(row.views),
+  }));
 
   return {
     days: safeDays,

@@ -1,6 +1,6 @@
 import type { Route } from "next";
 import Link from "next/link";
-import { Archive, CalendarClock, Copy, Eye, FileText, Globe2, LayoutGrid, LayoutList, ListOrdered, Pencil, Play, Search, Trash2, X } from "lucide-react";
+import { Archive, CalendarClock, Copy, Eye, FileText, Globe2, LayoutGrid, LayoutList, ListOrdered, Pencil, Play, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { getContentViewCountsBySlug } from "@/core/analytics/service";
 import { contentRepository } from "@/core/content/repository";
 import { formatBangkokDateTime, nextPublishSlot, PUBLISH_SLOTS } from "@/core/content/schedule-slots";
@@ -8,7 +8,8 @@ import { isSchedulerSecretConfigured } from "@/core/content/scheduler";
 import { parseAdminContentSort, sortAdminContents, type AdminContentSort } from "@/core/content/sort";
 import { AdminSortHeader, AdminSortSelect } from "@/components/admin/admin-content-sort";
 import { ConfirmButton } from "@/components/admin/confirm-button";
-import { bulkScheduleBySeriesAction, bulkUpdateContentAction, clearContentScheduleAction, deleteContentAction, duplicateContentAction, runScheduledPublishNowAction, setContentScheduleAction, updateContentStatusAction } from "./actions";
+import { prisma } from "@/lib/prisma";
+import { bulkScheduleBySeriesAction, bulkUpdateContentAction, clearContentScheduleAction, deleteContentAction, duplicateContentAction, permanentlyDeleteContentAction, restoreDeletedContentAction, runScheduledPublishNowAction, setContentScheduleAction, updateContentStatusAction } from "./actions";
 
 const sortLabels: Record<AdminContentSort, string> = {
   updated_desc: "อัปเดตล่าสุด (ใหม่ → เก่า)",
@@ -25,13 +26,15 @@ const resultMessages: Record<string, { tone: "success" | "error"; text: string }
   draft: { tone: "success", text: "เปลี่ยนบทความกลับเป็น Draft แล้ว" },
   archive: { tone: "success", text: "เก็บบทความเข้าคลังแล้ว" },
   restore: { tone: "success", text: "กู้บทความจากคลังกลับมาเป็น Draft แล้ว" },
+  restored_trash: { tone: "success", text: "กู้คืนบทความจากถังขยะกลับมาเป็น Draft (Private) เรียบร้อยแล้ว" },
+  purged: { tone: "success", text: "ลบบทความออกจากฐานข้อมูลถาวรแล้ว" },
   scheduled: { tone: "success", text: "ตั้งเวลาเผยแพร่เรียบร้อย ระบบจะตรวจและปล่อยอัตโนมัติทุก 15 นาทีตามเวลาไทย" },
   bulk_scheduled: { tone: "success", text: "จัดคิวตั้งเวลาเผยแพร่เรียงตาม Series เรียบร้อย (รอบ 07:00 / 12:00 / 17:00 น. เวลาไทย)" },
   scheduler_ran: { tone: "success", text: "ตรวจสอบคิวตั้งเวลาเรียบร้อยแล้ว" },
   no_schedulable: { tone: "error", text: "ไม่มีบทความฉบับร่างที่พร้อมตั้งเวลาในรายการที่เลือก (ต้องเป็น Draft/Inbox/In Review และมีชื่อ slug กับเนื้อหา)" },
   unscheduled: { tone: "success", text: "ยกเลิกการตั้งเวลาเผยแพร่ และกลับเป็น Draft แล้ว" },
-  deleted: { tone: "success", text: "ลบบทความแล้ว (soft-delete — ข้อมูลยังอยู่ในฐานข้อมูล)" },
-  bulk_delete: { tone: "success", text: "ลบบทความที่เลือกแล้ว (soft-delete)" },
+  deleted: { tone: "success", text: "ย้ายบทความไปที่ถังขยะแล้ว สามารถกู้คืนได้จากส่วนถังขยะด้านล่าง" },
+  bulk_delete: { tone: "success", text: "ย้ายบทความที่เลือกไปที่ถังขยะแล้ว" },
   bulk_archive: { tone: "success", text: "เก็บบทความที่เลือกเข้าคลังแล้ว" },
   bulk_publish: { tone: "success", text: "เผยแพร่บทความที่เลือกแล้ว" },
   incomplete: { tone: "error", text: "ยังเผยแพร่/ตั้งเวลาไม่ได้: บทความต้องมีชื่อ slug และเนื้อหาอย่างน้อยหนึ่งย่อหน้า" },
@@ -40,10 +43,16 @@ const resultMessages: Record<string, { tone: "success" | "error"; text: string }
 };
 
 export default async function AdminContentPage({ searchParams }: { searchParams: Promise<{ result?: string; count?: string; published?: string; q?: string; status?: string; visibility?: string; view?: string; sort?: string }> }) {
-  const [rawContents, viewCountsBySlug, query] = await Promise.all([
+  const [rawContents, viewCountsBySlug, query, trashedContents] = await Promise.all([
     contentRepository.listAll(),
     getContentViewCountsBySlug(),
     searchParams,
+    prisma.content.findMany({
+      where: { deletedAt: { not: null } },
+      select: { id: true, title: true, slug: true, deletedAt: true },
+      orderBy: { deletedAt: "desc" },
+      take: 50,
+    }),
   ]);
   const contents = rawContents.map((item) => ({
     ...item,
@@ -232,6 +241,54 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
       <ConfirmButton type="submit" name="bulkAction" value="delete" className="danger-button" message="ลบรายการที่เลือก?"><Trash2 size={13} /> ลบที่เลือก</ConfirmButton>
     </form>}
     </>}
+
+    {trashedContents.length > 0 && (
+      <details className="admin-panel" style={{ marginTop: 24 }}>
+        <summary className="panel-head" style={{ cursor: "pointer" }}>
+          <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: 6 }}>
+            <Trash2 size={15} /> ถังขยะ (Trash · {trashedContents.length} รายการ)
+          </h3>
+        </summary>
+        <div className="panel-body">
+          <p className="muted" style={{ fontSize: ".82rem", marginTop: 0 }}>
+            รายการที่ลบแบบ soft-delete สามารถกู้คืนกลับมาเป็นฉบับร่าง (Private) หรือลบออกจากฐานข้อมูลถาวรได้
+          </p>
+          <ul className="scheduled-simple-list">
+            {trashedContents.map((item) => (
+              <li key={item.id}>
+                <div>
+                  <strong>{item.title}</strong>
+                  <span className="muted"> · /{item.slug}</span>
+                  {item.deletedAt && (
+                    <span className="muted" style={{ fontSize: ".78rem", marginLeft: 8 }}>
+                      ลบเมื่อ {formatBangkokDateTime(item.deletedAt.toISOString())}
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <form action={restoreDeletedContentAction}>
+                    <input type="hidden" name="contentId" value={item.id} />
+                    <button className="secondary-button" type="submit" style={{ fontSize: ".78rem", padding: "5px 10px" }}>
+                      <RotateCcw size={13} /> กู้คืน
+                    </button>
+                  </form>
+                  <form action={permanentlyDeleteContentAction}>
+                    <input type="hidden" name="contentId" value={item.id} />
+                    <ConfirmButton
+                      className="danger-button"
+                      type="submit"
+                      message={`ลบ "${item.title}" ถาวรออกจากฐานข้อมูล? การกระทำนี้ไม่สามารถย้อนกลับได้`}
+                    >
+                      <Trash2 size={13} /> ลบถาวร
+                    </ConfirmButton>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
+    )}
 
   </main>;
 }

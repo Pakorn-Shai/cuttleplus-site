@@ -13,6 +13,21 @@ interface ImportResult {
   blockCount: number;
 }
 
+async function ensureUniqueContentSlug(title: string): Promise<string> {
+  const base = createSlug(title) || `import-${Date.now()}`;
+  const existing = await prisma.content.findMany({
+    where: { slug: { startsWith: base } },
+    select: { slug: true },
+  });
+  const used = new Set(existing.map((c) => c.slug));
+  let slug = base;
+  let suffix = 2;
+  while (used.has(slug)) {
+    slug = `${base}-${suffix++}`;
+  }
+  return slug;
+}
+
 /**
  * Import content from Markdown text.
  * Converts headings, paragraphs, code blocks, and lists to reader blocks.
@@ -21,7 +36,7 @@ export async function importMarkdown(
   markdown: string,
   options: { title?: string; categoryId?: string; status?: string; visibility?: string },
 ): Promise<ImportResult> {
-  const lines = markdown.split("\n");
+  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ContentBlock[] = [];
   let title = options.title || "Untitled Import";
   let excerpt = "";
@@ -38,8 +53,11 @@ export async function importMarkdown(
   }
 
   function flushCode() {
-    if (inCodeBlock && codeContent) {
-      blocks.push({ id: crypto.randomUUID(), type: "code", language: codeLanguage || "text", code: codeContent.trim() });
+    if (inCodeBlock) {
+      const trimmed = codeContent.trim();
+      if (trimmed) {
+        blocks.push({ id: crypto.randomUUID(), type: "code", language: codeLanguage || "text", code: trimmed });
+      }
       codeContent = "";
       inCodeBlock = false;
       codeLanguage = "";
@@ -112,7 +130,7 @@ export async function importMarkdown(
   }
 
   const artifacts = buildContentArtifacts(blocks);
-  const slug = createSlug(title);
+  const slug = await ensureUniqueContentSlug(title);
   const document = createStoredDocument(
     artifacts.blocks,
     readerBlocksToEditorBlocks(artifacts.blocks.filter((b) => b.type !== "executable-code" && b.type !== "formula-example" && b.type !== "automation-script")),
@@ -172,7 +190,7 @@ export async function importFileAttachment(
   const title = fileName.replace(/\.[^.]+$/, "");
   const excerpt = textContent?.slice(0, 300) || `ไฟล์ ${fileName} (${(fileSize / 1024).toFixed(1)} KB)`;
   const artifacts = buildContentArtifacts(blocks);
-  const slug = createSlug(title);
+  const slug = await ensureUniqueContentSlug(title);
   const document = createStoredDocument(
     artifacts.blocks,
     readerBlocksToEditorBlocks(artifacts.blocks.filter((b) => b.type !== "executable-code" && b.type !== "formula-example" && b.type !== "automation-script")),
@@ -258,7 +276,7 @@ export async function importHtml(
 
   const excerpt = blocks.find((b) => b.type === "paragraph" && "text" in b)?.text?.slice(0, 300) || "";
   const artifacts = buildContentArtifacts(blocks);
-  const slug = createSlug(title);
+  const slug = await ensureUniqueContentSlug(title);
   const document = createStoredDocument(
     artifacts.blocks,
     readerBlocksToEditorBlocks(artifacts.blocks.filter((b) => b.type !== "executable-code" && b.type !== "formula-example" && b.type !== "automation-script")),
@@ -314,7 +332,7 @@ export async function importSystemJson(
 
       const blocks = entry.blocks as ContentBlock[];
       const artifacts = buildContentArtifacts(blocks);
-      const slug = createSlug(entry.title);
+      const slug = await ensureUniqueContentSlug(entry.title);
 
       // Resolve category if provided
       let categoryId: string | null = null;
@@ -372,7 +390,7 @@ export async function importPlainText(
   const title = options.title || "Untitled Import";
   const excerpt = paragraphs[0]?.slice(0, 300) || "";
   const artifacts = buildContentArtifacts(blocks);
-  const slug = createSlug(title);
+  const slug = await ensureUniqueContentSlug(title);
   const document = createStoredDocument(
     artifacts.blocks,
     readerBlocksToEditorBlocks(artifacts.blocks.filter((b) => b.type !== "executable-code" && b.type !== "formula-example" && b.type !== "automation-script")),

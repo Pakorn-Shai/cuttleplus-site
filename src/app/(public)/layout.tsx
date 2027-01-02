@@ -13,9 +13,9 @@ export default async function PublicLayout({ children }: { children: React.React
   const Shell = theme.components.Shell;
   const Header = theme.components.Header ?? SiteHeader;
   const Footer = theme.components.Footer ?? SiteFooter;
-  let navItems: { label: string; url: string; visible: boolean }[] = [];
+  let navItems: { label: string; url: string; visible: boolean; type?: string }[] = [];
   try {
-    navItems = (JSON.parse(settings.navigationItems) as { label: string; url: string; visible: boolean }[]).filter((item) => item.url !== "/search");
+    navItems = (JSON.parse(settings.navigationItems) as { label: string; url: string; visible: boolean; type?: string }[]).filter((item) => item.url !== "/search");
   } catch {}
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
   const siteStructuredData = [
@@ -24,10 +24,11 @@ export default async function PublicLayout({ children }: { children: React.React
   ];
   return (
     <Shell themeConfig={config}>
+      <a className="skip-link" href="#main-content">ข้ามไปที่เนื้อหาหลัก</a>
       <PublicThemeRuntime initialConfig={config} />
       {previewThemeId && <ThemePreviewBar themeName={config.name} isActiveTheme={previewThemeId === activeThemeId} />}
       <Header siteName={settings.siteName} navigationItems={navItems} />
-      <main id="main-content">{children}</main>
+      <main id="main-content" tabIndex={-1}>{children}</main>
       <Footer siteName={settings.siteName} footerText={settings.footerText} />
       <AnalyticsTracker />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(siteStructuredData).replace(/</g, "\\u003c") }} />

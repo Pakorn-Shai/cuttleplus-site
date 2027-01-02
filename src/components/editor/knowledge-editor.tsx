@@ -6,7 +6,7 @@ import { BlockNoteSchema, type PartialBlock } from "@blocknote/core";
 import { filterSuggestionItems } from "@blocknote/core/extensions";
 import { BlockNoteView } from "@blocknote/mantine";
 import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote } from "@blocknote/react";
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, Download, Eye, History, Image, Link2, Quote, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Download, Eye, History, Image as ImageIcon, Link2, Quote, Sparkles } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -63,34 +63,46 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
   const [learningBlocks, setLearningBlocks] = useState<LearningBlock[]>(initialDraft?.learningBlocks ?? []);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saving = useRef(false);
+  const pendingRevisionRef = useRef(false);
   const stateRef = useRef({ contentId, title, subtitle, slug, excerpt, categorySlug, coverMediaId, seoTitle, seoDescription, ogImageUrl, tags, visibility, contentType, learningBlocks });
   stateRef.current = { contentId, title, subtitle, slug, excerpt, categorySlug, coverMediaId, seoTitle, seoDescription, ogImageUrl, tags, visibility, contentType, learningBlocks };
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  function scheduleSave() {
-    if (!stateRef.current.contentId) {
+  function scheduleSave(createRevision = false) {
+    if (createRevision) pendingRevisionRef.current = true;
+    if (!stateRef.current.contentId && !createRevision) {
       setStatus("unsaved");
       return;
     }
     setStatus("saving");
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void persistDraft(false), 800);
+    timer.current = setTimeout(() => {
+      const shouldRev = pendingRevisionRef.current;
+      pendingRevisionRef.current = false;
+      void persistDraft(shouldRev);
+    }, 800);
+  }
+
+  function insertAtCursor(block: Record<string, unknown>) {
+    const cursorBlock = editor.getTextCursorPosition()?.block ?? editor.document.at(-1);
+    if (!cursorBlock) return;
+    editor.insertBlocks([block] as never, cursorBlock, "after");
   }
 
   function customSlashItems() {
     return [
-      { title: "Callout / กล่องข้อความ", subtext: "Highlight note, tip, or warning", aliases: ["note", "tip", "warning", "aside", "กล่องข้อความ", "หมายเหตุ"], group: "Rich Blocks", icon: <AlertTriangle size={18} />, onItemClick: () => editor.insertBlocks([{ type: "calloutBlock", props: { tone: "note", title: "Note" }, content: [{ type: "text", text: "ข้อความ callout", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
-      { title: "Toggle / พับหัวข้อ", subtext: "Collapsible section for details", aliases: ["details", "collapse", "expand", "พับหัวข้อ"], group: "Rich Blocks", icon: <ChevronDown size={18} />, onItemClick: () => editor.insertBlocks([{ type: "toggleBlock", props: { title: "คลิกเพื่อเปิด", open: false }, content: [{ type: "text", text: "เนื้อหาที่ซ่อนอยู่", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
-      { title: "Quote / คำพูด", subtext: "Blockquote with optional attribution", aliases: ["blockquote", "cite", "คำพูด", "อ้างอิง"], group: "Rich Blocks", icon: <Quote size={18} />, onItemClick: () => editor.insertBlocks([{ type: "quoteBlock", props: { attribution: "" }, content: [{ type: "text", text: "ข้อความอ้างอิง", styles: {} }] }] as never, editor.document.at(-1)!, "after") },
-      { title: "Image / รูปภาพ", subtext: "Embed image from URL or Media Library", aliases: ["img", "picture", "photo", "รูปภาพ"], group: "Rich Blocks", icon: <Image size={18} />, onItemClick: () => editor.insertBlocks([{ type: "imageBlock", props: { src: "", alt: "", caption: "", width: 0, height: 0 } }] as never, editor.document.at(-1)!, "after") },
-      { title: "Embed / ยูทูบ", subtext: "YouTube, Vimeo, or external link", aliases: ["youtube", "video", "iframe", "ยูทูบ", "วิดีโอ"], group: "Rich Blocks", icon: <Link2 size={18} />, onItemClick: () => editor.insertBlocks([{ type: "embedBlock", props: { url: "", embedType: "youtube", caption: "" } }] as never, editor.document.at(-1)!, "after") },
+      { title: "Callout / กล่องข้อความ", subtext: "Highlight note, tip, or warning", aliases: ["note", "tip", "warning", "aside", "กล่องข้อความ", "หมายเหตุ"], group: "Rich Blocks", icon: <AlertTriangle size={18} aria-hidden="true" />, onItemClick: () => insertAtCursor({ type: "calloutBlock", props: { tone: "note", title: "Note" }, content: [{ type: "text", text: "ข้อความ callout", styles: {} }] }) },
+      { title: "Toggle / พับหัวข้อ", subtext: "Collapsible section for details", aliases: ["details", "collapse", "expand", "พับหัวข้อ"], group: "Rich Blocks", icon: <ChevronDown size={18} aria-hidden="true" />, onItemClick: () => insertAtCursor({ type: "toggleBlock", props: { title: "คลิกเพื่อเปิด", open: false }, content: [{ type: "text", text: "เนื้อหาที่ซ่อนอยู่", styles: {} }] }) },
+      { title: "Quote / คำพูด", subtext: "Blockquote with optional attribution", aliases: ["blockquote", "cite", "คำพูด", "อ้างอิง"], group: "Rich Blocks", icon: <Quote size={18} aria-hidden="true" />, onItemClick: () => insertAtCursor({ type: "quoteBlock", props: { attribution: "" }, content: [{ type: "text", text: "ข้อความอ้างอิง", styles: {} }] }) },
+      { title: "Image / รูปภาพ", subtext: "Embed image from URL or Media Library", aliases: ["img", "picture", "photo", "รูปภาพ"], group: "Rich Blocks", icon: <ImageIcon size={18} aria-hidden="true" />, onItemClick: () => insertAtCursor({ type: "imageBlock", props: { src: "", alt: "", caption: "", width: 0, height: 0 } }) },
+      { title: "Embed / ยูทูบ", subtext: "YouTube, Vimeo, or external link", aliases: ["youtube", "video", "iframe", "ยูทูบ", "วิดีโอ"], group: "Rich Blocks", icon: <Link2 size={18} aria-hidden="true" />, onItemClick: () => insertAtCursor({ type: "embedBlock", props: { url: "", embedType: "youtube", caption: "" } }) },
     ];
   }
 
   async function persistDraft(createRevision: boolean) {
     if (saving.current) {
-      scheduleSave();
+      scheduleSave(createRevision);
       return;
     }
     saving.current = true;
@@ -121,7 +133,7 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
           createRevision,
         }),
       });
-      if (response.status === 401) { window.location.href = "/login"; return; }
+      if (response.status === 401) { router.push("/login" as Route); return; }
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { error?: string } | null;
         setErrorMessage(payload?.error === "Slug already exists" ? "Slug นี้ถูกใช้งานแล้ว กรุณาเปลี่ยน slug" : payload?.error === "Untrusted origin" ? "โดเมน Preview ยังไม่ได้รับอนุญาต กรุณาตรวจ Environment Variables" : payload?.error === "Sensitive data detected in learning block" ? "พบ credential, secret หรือ private network identifier ใน Learning Block กรุณานำออกก่อนบันทึก" : "บันทึกไม่สำเร็จ กรุณาลองใหม่");
@@ -134,6 +146,9 @@ export function KnowledgeEditor({ initialDraft, taxonomy }: { initialDraft?: Edi
       setSlug(saved.slug);
       setStatus("saved");
       if (isNew) router.replace(`/admin/content/${saved.id}/edit` as Route);
+    } catch {
+      setErrorMessage("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองบันทึกใหม่");
+      setStatus("error");
     } finally {
       saving.current = false;
     }

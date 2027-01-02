@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpen, Lightbulb, RefreshCw, Tag } from "lucide-react";
+import { BookOpen, Lightbulb, RefreshCw, Sparkles } from "lucide-react";
 
 interface LearningSummary {
   period: string;
@@ -11,6 +11,7 @@ interface LearningSummary {
   topTags: string[];
   summary: string;
   suggestedNextTopics: string[];
+  aiGenerated?: boolean;
 }
 
 interface LearningPathsData {
@@ -24,53 +25,46 @@ interface LearningPathsData {
 export function LearningPathsPanel() {
   const [data, setData] = useState<LearningPathsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/admin/learning-paths")
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed to load");
-        return res.json();
-      })
-      .then((json) => {
-        if (!cancelled) {
-          setData(json);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err.message);
-          setLoading(false);
-        }
-      });
-    return () => { cancelled = true; };
-  }, []);
-
-  function refresh() {
-    setLoading(true);
+  async function load(withAi = false) {
+    if (withAi) setAiLoading(true);
+    else setLoading(true);
     setError(null);
-    let cancelled = false;
+    try {
+      const res = await fetch(withAi ? "/api/admin/learning-paths?ai=1" : "/api/admin/learning-paths");
+      if (!res.ok) throw new Error("Failed to load");
+      const json = (await res.json()) as LearningPathsData;
+      setData(json);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load");
+    } finally {
+      setLoading(false);
+      setAiLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
     fetch("/api/admin/learning-paths")
       .then((res) => {
         if (!res.ok) throw new Error("Failed to load");
-        return res.json();
+        return res.json() as Promise<LearningPathsData>;
       })
       .then((json) => {
-        if (!cancelled) {
-          setData(json);
-          setLoading(false);
-        }
+        if (active) setData(json);
       })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err.message);
-          setLoading(false);
-        }
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Failed to load");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
-    return () => { cancelled = true; };
-  }
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (loading) {
     return (
@@ -84,7 +78,7 @@ export function LearningPathsPanel() {
     return (
       <div className="panel-body">
         <div className="admin-notice error">โหลดข้อมูลไม่สำเร็จ: {error}</div>
-        <button className="secondary-button" onClick={refresh}><RefreshCw size={14} /> ลองใหม่</button>
+        <button type="button" className="secondary-button" onClick={() => void load(false)}><RefreshCw size={14} /> ลองใหม่</button>
       </div>
     );
   }
@@ -97,7 +91,20 @@ export function LearningPathsPanel() {
     <div>
       <div className="panel-head">
         <h3><Lightbulb size={16} /> Learning Insights</h3>
-        <button className="icon-button" onClick={refresh} title="โหลดใหม่"><RefreshCw size={14} /></button>
+        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={aiLoading}
+            onClick={() => void load(true)}
+            title="วิเคราะห์สรุปและแนะนำหัวข้อถัดไปด้วย AI"
+          >
+            <Sparkles size={13} /> {aiLoading ? "กำลังวิเคราะห์..." : summary.aiGenerated ? "วิเคราะห์ AI ใหม่" : "สรุปด้วย AI"}
+          </button>
+          <button type="button" className="icon-button" onClick={() => void load(false)} title="โหลดใหม่" aria-label="โหลดข้อมูลใหม่">
+            <RefreshCw size={14} />
+          </button>
+        </div>
       </div>
       <div className="panel-body">
         {/* Learning Summary */}

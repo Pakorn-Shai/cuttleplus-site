@@ -111,7 +111,7 @@ export default async function LearningHubPage({
                   {track.grades.map((g) => <span className="tag" key={g}>{g}</span>)}
                 </div>
                 <p className="muted" style={{ fontSize: ".8rem", marginTop: 14 }}>
-                  พร้อมเพิ่มรายวิชาและบทเรียนวิดีโอ YouTube ได้ทันทีจากหน้า Admin → Learning Hub
+                  กำลังทยอยเพิ่มรายวิชาและบทเรียนวิดีโอในหมวดนี้
                 </p>
               </article>
             ))}

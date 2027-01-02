@@ -1,11 +1,9 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { parseStoredDocument } from "@/core/content/document";
 import { semanticSearch } from "@/core/search/embeddings";
-import { checkBudget } from "./budget";
+import { checkBudget, trackUsage } from "./budget";
 import { estimateCost } from "./cost";
-import { getProvider } from "./provider";
 
 export interface AssistantAnswer {
   answer: string;
@@ -21,8 +19,8 @@ export interface AssistantAnswer {
 export async function askAssistant(question: string): Promise<AssistantAnswer> {
   await checkBudget();
 
-  // Step 1: Find relevant content via semantic search
-  const relevant = await semanticSearch(question, 5);
+  // Step 1: Find relevant content via semantic search (with local fallback when embeddings table is empty)
+  const relevant = await semanticSearch(question, 5, { allowExternalApi: true });
 
   if (relevant.length === 0) {
     return {
@@ -32,23 +30,41 @@ export async function askAssistant(question: string): Promise<AssistantAnswer> {
     };
   }
 
-  // Step 2: Load the full content
+  // Step 2: Load the matched content preserving relevance order
   const contents = await prisma.content.findMany({
     where: { id: { in: relevant.map((r) => r.contentId) } },
-    include: { category: { select: { name: true } } },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      excerpt: true,
+      plainText: true,
+      category: { select: { name: true } },
+    },
   });
 
-  const contextParts = contents.map((c) => {
-    const stored = parseStoredDocument(c.contentJson);
-    return `## ${c.title}\nCategory: ${c.category?.name ?? "Uncategorized"}\n\n${c.plainText.slice(0, 2000)}`;
-  });
+  const scoreMap = new Map(relevant.map((r) => [r.contentId, r.score]));
+  const orderedContents = [...contents].sort((a, b) => (scoreMap.get(b.id) ?? 0) - (scoreMap.get(a.id) ?? 0));
 
-  const context = contextParts.join("\n\n---\n\n");
+  const context = orderedContents
+    .map((c) => `## ${c.title}\nCategory: ${c.category?.name ?? "Uncategorized"}\n\n${c.plainText.slice(0, 2000)}`)
+    .join("\n\n---\n\n");
 
-  // Step 3: Ask AI to answer based on the context
+  const sources = orderedContents.map((c) => ({
+    title: c.title,
+    slug: c.slug,
+    excerpt: c.excerpt ?? "",
+    relevance: (scoreMap.get(c.id) ?? 0).toFixed(2),
+  }));
+
+  const apiKey = process.env.TYPHOON_API_KEY;
+  if (!apiKey) {
+    return fallbackAnswer(question, sources);
+  }
+
   try {
-    const provider = getProvider("typhoon");
     const model = process.env.TYPHOON_MODEL || "typhoon-v2.5-30b-a3b-instruct";
+    const baseUrl = (process.env.TYPHOON_BASE_URL || "https://api.opentyphoon.ai/v1").replace(/\/$/, "");
 
     const systemPrompt = [
       "You are a helpful knowledge assistant. Answer the user's question based ONLY on the provided context from their personal knowledge base.",
@@ -60,15 +76,10 @@ export async function askAssistant(question: string): Promise<AssistantAnswer> {
 
     const userMessage = `Context from knowledge base:\n\n${context}\n\nQuestion: ${question}\n\nPlease answer based on the context above. Include source citations.`;
 
-    const typhoonConfig = {
-      apiKey: process.env.TYPHOON_API_KEY,
-      baseUrl: (process.env.TYPHOON_BASE_URL || "https://api.opentyphoon.ai/v1").replace(/\/$/, ""),
-    };
-
-    const response = await fetch(`${typhoonConfig.baseUrl}/chat/completions`, {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${typhoonConfig.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -83,41 +94,38 @@ export async function askAssistant(question: string): Promise<AssistantAnswer> {
     });
 
     if (!response.ok) {
-      return fallbackAnswer(question, contents);
+      return fallbackAnswer(question, sources);
     }
 
     const payload = (await response.json()) as {
       choices?: { message?: { content?: string } }[];
       model?: string;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
-    const answer = payload.choices?.[0]?.message?.content || fallbackAnswer(question, contents).answer;
+    const cost = estimateCost(payload.usage?.prompt_tokens ?? 0, payload.usage?.completion_tokens ?? 0);
+    if (cost > 0) await trackUsage(cost).catch(() => {});
+
+    const answer = payload.choices?.[0]?.message?.content || fallbackAnswer(question, sources).answer;
 
     return {
       answer,
-      sources: contents.map((c) => ({
-        title: c.title,
-        slug: c.slug,
-        excerpt: c.excerpt ?? "",
-        relevance: relevant.find((r) => r.contentId === c.id)?.score.toFixed(2) ?? "0",
-      })),
+      sources,
       model: payload.model ?? model,
     };
   } catch {
-    return fallbackAnswer(question, contents);
+    return fallbackAnswer(question, sources);
   }
 }
 
-function fallbackAnswer(question: string, contents: { title: string; slug: string; excerpt: string | null }[]): AssistantAnswer {
-  const titles = contents.map((c) => `- [${c.title}](/knowledge/${c.slug})`).join("\n");
+function fallbackAnswer(
+  question: string,
+  sources: { title: string; slug: string; excerpt: string; relevance: string }[],
+): AssistantAnswer {
+  const titles = sources.map((c) => `- [${c.title}](/knowledge/${c.slug})`).join("\n");
   return {
     answer: `จากคลังความรู้ของคุณ มีบทความที่อาจเกี่ยวข้องกับคำถาม "${question}":\n\n${titles}\n\nลองเปิดอ่านบทความเหล่านี้เพื่อหาคำตอบ`,
-    sources: contents.map((c) => ({
-      title: c.title,
-      slug: c.slug,
-      excerpt: c.excerpt ?? "",
-      relevance: "N/A",
-    })),
+    sources,
     model: "fallback",
   };
 }

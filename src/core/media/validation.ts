@@ -24,14 +24,45 @@ export function detectMediaType(bytes: Uint8Array): AllowedMediaType | null {
 
 /**
  * Strip dangerous scriptable content from uploaded SVG files before storing.
+ * Uses multi-pass sanitization and removes XML entity/animation/handler vectors.
  */
 export function sanitizeSvgBytes(bytes: Uint8Array): Uint8Array {
   let svg = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  // Decode numeric HTML/XML entities before scanning so &#x6a;avascript: cannot bypass checks
+  const decodeNumericEntities = (input: string) =>
+    input
+      .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+      .replace(/&#([0-9]+);?/g, (_, dec: string) => String.fromCodePoint(parseInt(dec, 10)));
+
   svg = svg
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject>/gi, "")
-    .replace(/<(?:iframe|object|embed|link)\b[^>]*\/?>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, "");
+    .replace(/<!DOCTYPE[\s\S]*?>/gi, "")
+    .replace(/<!ENTITY[\s\S]*?>/gi, "")
+    .replace(/<\?xml-stylesheet[\s\S]*?\?>/gi, "");
+
+  // Run removal passes until stable to prevent nested-tag reconstruction bypasses
+  let prev = "";
+  let iterations = 0;
+  while (svg !== prev && iterations < 5) {
+    prev = svg;
+    iterations += 1;
+    svg = svg
+      .replace(/<script\b[\s\S]*?<\/script\s*>/gi, "")
+      .replace(/<script\b[^>]*\/?>/gi, "")
+      .replace(/<foreignObject\b[\s\S]*?<\/foreignObject\s*>/gi, "")
+      .replace(/<(?:iframe|object|embed|link|meta|handler|listener|set|animate|animateTransform|animateMotion)\b[\s\S]*?(?:<\/(?:iframe|object|embed|link|meta|handler|listener|set|animate|animateTransform|animateMotion)\s*>|\/>|>)/gi, "")
+      // Strip any on* event handlers even when separated by / or newlines
+      .replace(/[\s/]+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      // Strip external or scriptable href/xlink:href (allow only local #fragment references)
+      .replace(/([\s/]+(?:xlink:)?href\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (match, prefix: string, dq?: string, sq?: string, uq?: string) => {
+        const raw = (dq ?? sq ?? uq ?? "").trim();
+        const decoded = decodeNumericEntities(raw).replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+        if (decoded.startsWith("#")) return match;
+        if (decoded.startsWith("javascript:") || decoded.startsWith("vbscript:") || decoded.startsWith("data:") || decoded.startsWith("http:") || decoded.startsWith("https:")) {
+          return `${prefix}"#"`;
+        }
+        return `${prefix}"#"`;
+      });
+  }
+
   return new TextEncoder().encode(svg);
 }

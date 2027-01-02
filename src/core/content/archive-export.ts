@@ -83,6 +83,10 @@ export async function exportFullArchive(): Promise<ContentArchive> {
   };
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 /**
  * Export a single content item as HTML.
  */
@@ -95,14 +99,18 @@ export async function exportSingleHtml(contentId: string): Promise<string> {
 
   const tags = content.tags.map(({ tag }) => tag.name).join(", ");
   const category = content.category?.name ?? "";
+  const safeTitle = escapeHtml(content.title);
+  const safeExcerpt = escapeHtml(content.excerpt ?? "");
+  const safeCategory = escapeHtml(category);
+  const safeTags = escapeHtml(tags);
 
   return `<!DOCTYPE html>
 <html lang="th">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${content.title}</title>
-  <meta name="description" content="${content.excerpt ?? ""}">
+  <title>${safeTitle}</title>
+  <meta name="description" content="${safeExcerpt}">
   <style>
     body { max-width: 760px; margin: 0 auto; padding: 40px 20px; font-family: system-ui, sans-serif; line-height: 1.8; color: #20212a; }
     h1 { font-size: 2.2rem; margin-bottom: 8px; }
@@ -122,9 +130,9 @@ export async function exportSingleHtml(contentId: string): Promise<string> {
   </style>
 </head>
 <body>
-  <h1>${content.title}</h1>
-  <div class="meta">${category}${category && tags ? " · " : ""}${tags} · ${content.updatedAt.toISOString().slice(0, 10)} · ${content.readingTime} นาที</div>
-  ${content.excerpt ? `<p class="excerpt">${content.excerpt}</p>` : ""}
+  <h1>${safeTitle}</h1>
+  <div class="meta">${safeCategory}${safeCategory && safeTags ? " · " : ""}${safeTags} · ${content.updatedAt.toISOString().slice(0, 10)} · ${content.readingTime} นาที</div>
+  ${safeExcerpt ? `<p class="excerpt">${safeExcerpt}</p>` : ""}
   ${content.contentHtml || ""}
   <footer>ส่งออกจาก Ideorin Hub · ${new Date().toISOString().slice(0, 10)}</footer>
 </body>

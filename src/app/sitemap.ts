@@ -1,11 +1,16 @@
 import type { MetadataRoute } from "next";
 import { contentRepository } from "@/core/content/repository";
 import { prisma } from "@/lib/prisma";
+import { getCanonicalSiteUrl } from "@/lib/safe-url";
+
+export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  const [contents, tags, series, collections, subjects, lessons, projects] = await Promise.all([
+  const baseUrl = getCanonicalSiteUrl();
+  const now = new Date();
+  const [contents, categories, tags, series, collections, subjects, lessons, projects] = await Promise.all([
     contentRepository.listPublic(),
+    contentRepository.listCategories(),
     contentRepository.listPublicTags(),
     contentRepository.listPublicSeries(),
     contentRepository.listPublicCollections(),
@@ -28,17 +33,30 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/portfolio",
     "/resume",
     "/contact",
+    "/about",
+    "/archive",
     "/categories",
+    "/tags",
     "/series",
-    "/search",
+    "/collections",
+    "/projects",
   ].map((path) => ({
     url: `${baseUrl}${path}`,
-    lastModified: new Date("2026-12-25"),
+    lastModified: now,
     changeFrequency: "weekly" as const,
+    priority: path === "" ? 1.0 : 0.7,
   }));
+
+  const publicCategories = categories.filter((c) => (c.contentCount ?? 0) > 0);
 
   return [
     ...staticRoutes,
+    ...publicCategories.map((cat) => ({
+      url: `${baseUrl}/categories/${cat.slug}`,
+      lastModified: now,
+      changeFrequency: "weekly" as const,
+      priority: 0.6,
+    })),
     ...tags.map((tag) => ({ url: `${baseUrl}/tags/${tag.slug}`, changeFrequency: "weekly" as const, priority: 0.4 })),
     ...series.map((item) => ({ url: `${baseUrl}/series/${item.slug}`, changeFrequency: "weekly" as const, priority: 0.6 })),
     ...collections.map((item) => ({ url: `${baseUrl}/collections/${item.slug}`, changeFrequency: "weekly" as const, priority: 0.5 })),

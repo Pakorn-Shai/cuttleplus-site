@@ -23,16 +23,19 @@ export async function createReadabilitySuggestion(contentId: string, options?: A
   const stored = parseStoredDocument(content.contentJson);
   try {
     const result = await requestAISuggestion({ title: content.title, excerpt: content.excerpt ?? "", blocks: stored.readerBlocks }, options);
-    return await prisma.$transaction(async (tx) => {
-      const suggestion = await tx.aISuggestion.create({ data: {
+    let totalCost = 0;
+    const suggestion = await prisma.$transaction(async (tx) => {
+      const created = await tx.aISuggestion.create({ data: {
         contentId, revisionId: content.revisions[0]?.id, jobId: job.id, suggestionType: "READABILITY",
         originalJson: { title: content.title, excerpt: content.excerpt ?? "", blocks: stored.readerBlocks } as unknown as Prisma.InputJsonValue,
         suggestedJson: result.suggestion as unknown as Prisma.InputJsonValue,
       } });
-      const cost = estimateCost(result.inputTokens ?? 0, result.outputTokens ?? 0);
-      await tx.aIJob.update({ where: { id: job.id }, data: { status: "COMPLETED", model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens, estimatedCost: cost, completedAt: new Date() } });
-      return suggestion;
+      totalCost = estimateCost(result.inputTokens ?? 0, result.outputTokens ?? 0);
+      await tx.aIJob.update({ where: { id: job.id }, data: { status: "COMPLETED", model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens, estimatedCost: totalCost, completedAt: new Date() } });
+      return created;
     });
+    if (totalCost > 0) await trackUsage(totalCost).catch(() => {});
+    return suggestion;
   } catch (error) {
     await prisma.aIJob.update({ where: { id: job.id }, data: { status: "FAILED", errorMessage: error instanceof Error ? error.message.slice(0, 1000) : "Unknown provider error", completedAt: new Date() } });
     throw error;

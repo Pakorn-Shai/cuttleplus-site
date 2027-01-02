@@ -130,7 +130,7 @@ export function KnowledgeAssistant() {
                         )}
                       </div>
                       <span style={{ color: "var(--muted)", fontSize: ".65rem" }}>
-                        {(Number(source.relevance) * 100).toFixed(0)}%
+                        {Number.isFinite(Number(source.relevance)) ? `${(Number(source.relevance) * 100).toFixed(0)}%` : "—"}
                       </span>
                     </Link>
                   ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 interface SeriesProgressProps {
   seriesSlug: string;
@@ -8,23 +8,44 @@ interface SeriesProgressProps {
   itemSlugs: string[];
 }
 
-function readVisited(seriesSlug: string): Set<string> {
-  if (typeof window === "undefined") return new Set();
+const SERIES_EVENT = "kh-series-progress-change";
+
+function subscribe(cb: () => void) {
+  window.addEventListener("storage", cb);
+  window.addEventListener(SERIES_EVENT, cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener(SERIES_EVENT, cb);
+  };
+}
+
+function readVisitedRaw(seriesSlug: string): string {
+  if (typeof window === "undefined") return "[]";
   try {
-    const key = `kh-series-${seriesSlug}`;
-    const stored = JSON.parse(window.localStorage.getItem(key) || "[]") as string[];
-    return new Set(stored);
+    return window.localStorage.getItem(`kh-series-${seriesSlug}`) || "[]";
   } catch {
-    return new Set();
+    return "[]";
   }
 }
 
 /**
  * Tracks which articles in a series have been visited.
- * Stores progress in localStorage — no server-side tracking needed for single-owner.
+ * Uses useSyncExternalStore so SSR and client hydration always match.
  */
 export function SeriesProgress({ seriesSlug, totalItems, itemSlugs }: SeriesProgressProps) {
-  const [visited] = useState<Set<string>>(() => readVisited(seriesSlug));
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => readVisitedRaw(seriesSlug),
+    () => "[]",
+  );
+
+  let visited: Set<string>;
+  try {
+    const parsed = JSON.parse(raw);
+    visited = new Set(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : []);
+  } catch {
+    visited = new Set();
+  }
 
   const visitedCount = itemSlugs.filter((slug) => visited.has(slug)).length;
   const percentage = totalItems > 0 ? Math.round((visitedCount / totalItems) * 100) : 0;
@@ -52,18 +73,28 @@ export function SeriesProgress({ seriesSlug, totalItems, itemSlugs }: SeriesProg
 
 /**
  * Mark an article as visited in a series.
- * Call this from the article page when viewing a series article.
  */
 export function markSeriesArticleVisited(seriesSlug: string, itemSlug: string) {
   if (typeof window === "undefined") return;
   const key = `kh-series-${seriesSlug}`;
   try {
     const stored = JSON.parse(window.localStorage.getItem(key) || "[]") as string[];
-    if (!stored.includes(itemSlug)) {
+    if (Array.isArray(stored) && !stored.includes(itemSlug)) {
       stored.push(itemSlug);
       window.localStorage.setItem(key, JSON.stringify(stored));
+      window.dispatchEvent(new Event(SERIES_EVENT));
     }
   } catch {
     // Silently fail
   }
+}
+
+/**
+ * Client-side tracker rendered on article pages belonging to a series.
+ */
+export function SeriesVisitTracker({ seriesSlug, itemSlug }: { seriesSlug: string; itemSlug: string }) {
+  useEffect(() => {
+    markSeriesArticleVisited(seriesSlug, itemSlug);
+  }, [seriesSlug, itemSlug]);
+  return null;
 }

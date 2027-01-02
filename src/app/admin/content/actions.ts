@@ -287,15 +287,140 @@ export async function deleteContentAction(formData: FormData) {
   const title = content.title;
   await prisma.$transaction(async (tx) => {
     // Soft-delete: set deletedAt so it can be recovered if needed
-    await tx.content.update({ where: { id: contentId }, data: { deletedAt: new Date(), status: "DELETED" as const } });
+    await tx.content.update({ where: { id: contentId }, data: { deletedAt: new Date(), status: "DELETED" as const, scheduledAt: null } });
     await tx.auditLog.create({ data: { userId: owner.id, action: "CONTENT_DELETED", entityType: "Content", entityId: contentId, metadataJson: { title } } });
   });
+  revalidatePath("/admin");
   revalidatePath("/admin/content");
   revalidatePath("/admin/inbox");
   revalidatePath("/");
   revalidatePath("/knowledge");
+  revalidatePath(`/knowledge/${content.slug}`);
+  revalidatePath("/categories");
+  revalidatePath("/tags");
+  revalidatePath("/series");
+  revalidatePath("/collections");
   revalidatePath("/sitemap.xml");
+  revalidatePath("/rss.xml");
+  revalidatePath("/llms.txt");
   redirect("/admin/content?result=deleted");
+}
+
+export async function restoreDeletedContentAction(formData: FormData) {
+  const owner = await requireOwner();
+  const contentId = formData.get("contentId");
+  if (!contentId || typeof contentId !== "string") redirect("/admin/content?result=invalid");
+  const content = await prisma.content.findUnique({ where: { id: contentId } });
+  if (!content || !content.deletedAt) redirect("/admin/content?result=not_found");
+
+  await prisma.$transaction(async (tx) => {
+    await tx.content.update({
+      where: { id: contentId },
+      data: { deletedAt: null, status: "DRAFT", visibility: "PRIVATE", scheduledAt: null },
+    });
+    await tx.auditLog.create({
+      data: { userId: owner.id, action: "CONTENT_RESTORED_FROM_TRASH", entityType: "Content", entityId: contentId, metadataJson: { title: content.title } },
+    });
+  });
+
+  revalidatePath("/admin");
+  revalidatePath("/admin/content");
+  redirect("/admin/content?result=restored_trash");
+}
+
+export async function permanentlyDeleteContentAction(formData: FormData) {
+  const owner = await requireOwner();
+  const contentId = formData.get("contentId");
+  if (!contentId || typeof contentId !== "string") redirect("/admin/content?result=invalid");
+  const content = await prisma.content.findUnique({ where: { id: contentId } });
+  if (!content || !content.deletedAt) redirect("/admin/content?result=not_found");
+
+  await prisma.$transaction(async (tx) => {
+    await tx.content.delete({ where: { id: contentId } });
+    await tx.auditLog.create({
+      data: { userId: owner.id, action: "CONTENT_PERMANENTLY_DELETED", entityType: "Content", entityId: contentId, metadataJson: { title: content.title, slug: content.slug } },
+    });
+  });
+
+  revalidatePath("/admin");
+  revalidatePath("/admin/content");
+  redirect("/admin/content?result=purged");
+}
+
+const relationSchema = z.object({
+  sourceContentId: z.string().cuid(),
+  targetContentId: z.string().cuid(),
+  relationType: z.enum(["RELATED", "PREREQUISITE", "FOLLOW_UP", "ALTERNATIVE", "SUPERSEDES", "PART_OF"]),
+});
+
+export async function addContentRelationAction(formData: FormData) {
+  const owner = await requireOwner();
+  const parsed = relationSchema.safeParse({
+    sourceContentId: formData.get("sourceContentId"),
+    targetContentId: formData.get("targetContentId"),
+    relationType: formData.get("relationType"),
+  });
+  if (!parsed.success || parsed.data.sourceContentId === parsed.data.targetContentId) {
+    return;
+  }
+  const [source, target] = await Promise.all([
+    prisma.content.findUnique({ where: { id: parsed.data.sourceContentId }, select: { id: true, slug: true } }),
+    prisma.content.findUnique({ where: { id: parsed.data.targetContentId }, select: { id: true, slug: true } }),
+  ]);
+  if (!source || !target) return;
+
+  await prisma.contentRelation.upsert({
+    where: {
+      sourceContentId_targetContentId_relationType: {
+        sourceContentId: parsed.data.sourceContentId,
+        targetContentId: parsed.data.targetContentId,
+        relationType: parsed.data.relationType,
+      },
+    },
+    update: {},
+    create: parsed.data,
+  });
+  await prisma.auditLog.create({
+    data: {
+      userId: owner.id,
+      action: "CONTENT_RELATION_ADDED",
+      entityType: "Content",
+      entityId: source.id,
+      metadataJson: parsed.data,
+    },
+  });
+  revalidatePath(`/admin/content/${source.id}/edit`);
+  revalidatePath(`/knowledge/${source.slug}`);
+  revalidatePath(`/knowledge/${target.slug}`);
+}
+
+export async function removeContentRelationAction(formData: FormData) {
+  const owner = await requireOwner();
+  const parsed = relationSchema.safeParse({
+    sourceContentId: formData.get("sourceContentId"),
+    targetContentId: formData.get("targetContentId"),
+    relationType: formData.get("relationType"),
+  });
+  if (!parsed.success) return;
+
+  await prisma.contentRelation.deleteMany({
+    where: {
+      sourceContentId: parsed.data.sourceContentId,
+      targetContentId: parsed.data.targetContentId,
+      relationType: parsed.data.relationType,
+    },
+  });
+  await prisma.auditLog.create({
+    data: {
+      userId: owner.id,
+      action: "CONTENT_RELATION_REMOVED",
+      entityType: "Content",
+      entityId: parsed.data.sourceContentId,
+      metadataJson: parsed.data,
+    },
+  });
+  revalidatePath(`/admin/content/${parsed.data.sourceContentId}/edit`);
+  revalidatePath("/knowledge");
 }
 
 export async function duplicateContentAction(formData: FormData) {
@@ -358,8 +483,15 @@ export async function mergeTagsAction(formData: FormData) {
         await tx.contentTag.update({ where: { contentId_tagId: { contentId: pair.contentId, tagId: sourceId } }, data: { tagId: targetId } });
       }
     }
-    // Create alias from source → target
-    await tx.tagAlias.create({ data: { tagId: targetId, alias: source.slug, normalizedAlias: source.slug.toLowerCase() } });
+    // Preserve any existing aliases pointing to the source tag by reassigning them to the target tag
+    await tx.tagAlias.updateMany({ where: { tagId: sourceId }, data: { tagId: targetId } });
+    // Upsert alias from source → target without crashing if normalizedAlias already exists
+    const normalized = source.slug.toLowerCase();
+    await tx.tagAlias.upsert({
+      where: { normalizedAlias: normalized },
+      update: { tagId: targetId, alias: source.slug },
+      create: { tagId: targetId, alias: source.slug, normalizedAlias: normalized },
+    });
     await tx.tag.delete({ where: { id: sourceId } });
     await tx.auditLog.create({ data: { userId: owner.id, action: "TAG_MERGED", entityType: "Tag", entityId: targetId, metadataJson: { sourceName: source.name, sourceId, targetName: target.name } } });
   });
@@ -367,6 +499,7 @@ export async function mergeTagsAction(formData: FormData) {
   revalidatePath("/admin/tags");
   revalidatePath("/tags");
   revalidatePath("/tags/[slug]", "page");
+  revalidatePath("/sitemap.xml");
   redirect("/admin/tags?result=merged");
 }
 
@@ -378,12 +511,12 @@ export async function bulkUpdateContentAction(formData: FormData) {
 
   if (action === "delete") {
     await prisma.$transaction(async (tx) => {
-      await tx.content.updateMany({ where: { id: { in: ids } }, data: { deletedAt: new Date(), status: "DELETED" as const } });
+      await tx.content.updateMany({ where: { id: { in: ids } }, data: { deletedAt: new Date(), status: "DELETED" as const, scheduledAt: null } });
       await tx.auditLog.create({ data: { userId: owner.id, action: "CONTENT_BULK_DELETED", entityType: "Content", metadataJson: { count: ids.length, ids } } });
     });
   } else if (action === "archive") {
     await prisma.$transaction(async (tx) => {
-      await tx.content.updateMany({ where: { id: { in: ids } }, data: { status: "ARCHIVED" as const } });
+      await tx.content.updateMany({ where: { id: { in: ids } }, data: { status: "ARCHIVED" as const, scheduledAt: null } });
       await tx.auditLog.create({ data: { userId: owner.id, action: "CONTENT_BULK_ARCHIVED", entityType: "Content", metadataJson: { count: ids.length, ids } } });
     });
   } else if (action === "publish") {
@@ -396,9 +529,11 @@ export async function bulkUpdateContentAction(formData: FormData) {
   }
 
   revalidatePath("/");
+  revalidatePath("/admin");
   revalidatePath("/admin/content");
   revalidatePath("/knowledge");
   revalidatePath("/sitemap.xml");
+  revalidatePath("/rss.xml");
   redirect(`/admin/content?result=bulk_${action}`);
 }
 

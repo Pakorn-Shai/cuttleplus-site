@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Route } from "next";
-import { AlertTriangle, CheckCircle2, Image, Clock, Heading, FileText, Link2, Tag } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileText } from "lucide-react";
 import { contentRepository } from "@/core/content/repository";
 import type { KnowledgeContent } from "@/core/content/types";
 
@@ -111,11 +111,15 @@ function analyzeSEO(content: KnowledgeContent): { issues: string[]; warnings: st
     warnings.push("ไม่มีรูปภาพ — เพิ่มรูปภาพเพื่อเพิ่มความน่าสนใจและ Open Graph");
   }
 
-  // --- Content freshness ---
-  if (content.publishedAt) {
-    const publishedDate = new Date(content.publishedAt);
+  // --- Content freshness (check updatedAt, falling back to publishedAt) ---
+  const freshnessRef = content.updatedAt || content.publishedAt;
+  if (freshnessRef) {
+    const refDate = new Date(freshnessRef);
     const now = new Date();
-    const monthsSinceUpdate = (now.getFullYear() - publishedDate.getFullYear()) * 12 + (now.getMonth() - publishedDate.getMonth());
+    let monthsSinceUpdate =
+      (now.getFullYear() - refDate.getFullYear()) * 12 + (now.getMonth() - refDate.getMonth());
+    if (now.getDate() < refDate.getDate()) monthsSinceUpdate -= 1;
+    monthsSinceUpdate = Math.max(0, monthsSinceUpdate);
     if (monthsSinceUpdate > 12) {
       warnings.push(`เนื้อหาไม่ได้รับการอัปเดตเกิน 1 ปี (${monthsSinceUpdate} เดือน) — พิจารณาทบทวนและอัปเดต`);
     } else if (monthsSinceUpdate > 6) {
@@ -136,21 +140,6 @@ function SeverityBadge({ label, severity }: { label: string; severity: Severity 
     ? { background: "#fff0f0", color: "#a33434", border: "#efcaca" }
     : { background: "#fff8e6", color: "#8a6d14", border: "#f0d78c" };
   return <span style={{ padding: "2px 8px", borderRadius: 999, background: colors.background, color: colors.color, border: `1px solid ${colors.border}`, fontSize: ".65rem", fontWeight: 700, whiteSpace: "nowrap" }}>{label}</span>;
-}
-
-function CategoryBreakdown({ results }: { results: SEOIssue[] }) {
-  const categories = new Map<string, { name: string; count: number; issues: number }>();
-  for (const r of results) {
-    const key = r.issues.length > 0 ? "issues" : "clean";
-    const existing = categories.get(key);
-    if (existing) {
-      existing.count++;
-      existing.issues += r.issues.length;
-    } else {
-      categories.set(key, { name: key === "issues" ? "มีปัญหา" : "สุขภาพดี", count: 1, issues: r.issues.length });
-    }
-  }
-  return null; // Used for future expansion
 }
 
 export default async function SEOReviewPage() {

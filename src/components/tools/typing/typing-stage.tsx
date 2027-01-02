@@ -28,6 +28,7 @@ interface TypingStageProps {
   hkRequireTone: boolean;
   showRuby: boolean;
   showKeyboard: boolean;
+  autoFocus?: boolean;
   isFinished: boolean;
   sessionResult: SessionResult | null;
   onTypingActiveChange: (active: boolean) => void;
@@ -49,6 +50,7 @@ export function TypingStage({
   hkRequireTone,
   showRuby,
   showKeyboard,
+  autoFocus = true,
   isFinished,
   sessionResult,
   onTypingActiveChange,
@@ -95,6 +97,7 @@ export function TypingStage({
   const [typed, setTyped] = useState("");
   const [composingText, setComposingText] = useState("");
   const isComposingRef = useRef(false);
+  const skipNextChangeRef = useRef(false);
 
   // CJK Romanization state
   const [unitCursor, setUnitCursor] = useState(0);
@@ -136,6 +139,7 @@ export function TypingStage({
   // Track physical key press/release for VirtualKeyboard
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (e.isComposing || isComposingRef.current) return;
       if (e.key === "Escape") {
         inputRef.current?.blur();
         onTypingActiveChange(false);
@@ -175,12 +179,12 @@ export function TypingStage({
     };
   }, [isFocused, isFinished, onTypingActiveChange]);
 
-  // Auto-focus hidden input on mount
+  // Auto-focus hidden input on mount (disabled while editing custom text)
   useEffect(() => {
-    if (!isFinished) {
+    if (!isFinished && autoFocus) {
       inputRef.current?.focus({ preventScroll: true });
     }
-  }, [isFinished]);
+  }, [isFinished, autoFocus]);
 
   const recordKeyOutcome = useCallback((expected: string, isHit: boolean) => {
     if (!expected) return;
@@ -253,9 +257,11 @@ export function TypingStage({
       setNow(ts);
     }
 
-    // Handle Backspace
+    // Handle Backspace without inflating correctKeystrokes
     if (rawValue.length < romanBuffer.length) {
+      const removed = romanBuffer.length - rawValue.length;
       setRomanBuffer(rawValue);
+      setCorrectKeystrokes((prev) => Math.max(completedRomanChars, prev - removed));
       setWrongKeyHint(null);
       return;
     }
@@ -280,7 +286,8 @@ export function TypingStage({
     const candidate = (romanBuffer + added).trim().toLowerCase();
     const match = matchRomanUnit(candidate, current.unit, requireTone);
 
-    const nextTotal = totalKeystrokes + 1;
+    const addedCount = Math.max(1, Array.from(added).length);
+    const nextTotal = totalKeystrokes + addedCount;
     setTotalKeystrokes(nextTotal);
 
     if (match.exact) {
@@ -288,12 +295,11 @@ export function TypingStage({
       setWrongKeyHint(null);
       recordKeyOutcome(expectedKey, true);
 
-      const nextCorrect = correctKeystrokes + 1;
+      const nextCompleted = completedRomanChars + targetRoman.length;
       const nextCombo = combo + 1;
       const nextMaxCombo = Math.max(maxCombo, nextCombo);
-      const nextCompleted = completedRomanChars + targetRoman.length;
 
-      setCorrectKeystrokes(nextCorrect);
+      setCorrectKeystrokes(nextCompleted);
       setCombo(nextCombo);
       setMaxCombo(nextMaxCombo);
       setCompletedRomanChars(nextCompleted);
@@ -306,8 +312,8 @@ export function TypingStage({
         finishSession({
           startTs,
           endTs: ts,
-          finalCorrect: nextCorrect,
-          finalTotal: nextTotal,
+          finalCorrect: nextCompleted,
+          finalTotal: Math.max(nextTotal, nextCompleted),
           finalErrors: errorCount,
           finalMaxCombo: nextMaxCombo,
         });
@@ -320,7 +326,7 @@ export function TypingStage({
       setWrongKeyHint(null);
       recordKeyOutcome(expectedKey, true);
 
-      const nextCorrect = correctKeystrokes + 1;
+      const nextCorrect = completedRomanChars + candidate.length;
       const nextCombo = combo + 1;
       const nextMaxCombo = Math.max(maxCombo, nextCombo);
 
@@ -390,7 +396,6 @@ export function TypingStage({
     setTyped(cleaned);
 
     if (nextChars.length >= targetChars.length && targetChars.length > 0) {
-      // Final accuracy based on final typed chars + keystrokes
       let finalMatched = 0;
       targetChars.forEach((ch, idx) => {
         if (nextChars[idx] === ch) finalMatched += 1;
@@ -408,12 +413,17 @@ export function TypingStage({
 
   function handleInputChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value;
-    if (isCjkRoman) {
-      handleRomanInput(val);
+    // Skip duplicate change event immediately following compositionEnd
+    if (skipNextChangeRef.current) {
+      skipNextChangeRef.current = false;
       return;
     }
-    if (isCjkIme && isComposingRef.current) {
-      setComposingText(val.slice(typed.length));
+    if (isComposingRef.current) {
+      setComposingText(val.startsWith(typed) ? val.slice(typed.length) : val);
+      return;
+    }
+    if (isCjkRoman) {
+      handleRomanInput(val);
       return;
     }
     commitDirectValue(val);
@@ -421,22 +431,23 @@ export function TypingStage({
 
   function handleCompositionStart() {
     isComposingRef.current = true;
+    skipNextChangeRef.current = false;
   }
 
   function handleCompositionUpdate(e: React.CompositionEvent<HTMLInputElement>) {
-    if (isCjkIme) {
-      setComposingText(e.data);
-    }
+    setComposingText(e.data);
   }
 
   function handleCompositionEnd(e: React.CompositionEvent<HTMLInputElement>) {
     isComposingRef.current = false;
+    skipNextChangeRef.current = true;
     setComposingText("");
+    const finalVal = e.currentTarget.value;
     if (isCjkRoman) {
-      handleRomanInput(e.currentTarget.value);
+      handleRomanInput(finalVal);
       return;
     }
-    commitDirectValue(e.currentTarget.value);
+    commitDirectValue(finalVal);
   }
 
   // Live metrics calculation
@@ -456,8 +467,8 @@ export function TypingStage({
     if (isCjkRoman) {
       const done = completedRomanChars + romanBuffer.length;
       const metrics = calculateMetrics({
-        correctChars: correctKeystrokes,
-        totalTyped: totalKeystrokes,
+        correctChars: done,
+        totalTyped: Math.max(totalKeystrokes, done),
         elapsedSec,
         isCjkIme: false,
       });
@@ -479,7 +490,6 @@ export function TypingStage({
     return { ...metrics, progress };
   }, [
     completedRomanChars,
-    correctKeystrokes,
     elapsedSec,
     isCjkIme,
     isCjkRoman,

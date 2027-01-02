@@ -5,6 +5,7 @@ import { contentRepository, type SearchSort } from "@/core/content/repository";
 export const metadata: Metadata = {
   title: "Knowledge Base — คลังความรู้",
   description: "บทความ คู่มือ ตัวอย่างโค้ด SQL/Python/Web และบันทึกความรู้ จัดเรียงตามหมวดหมู่และ Series",
+  alternates: { canonical: "/knowledge" },
 };
 
 const PAGE_SIZE = 12;
@@ -58,6 +59,7 @@ export default async function KnowledgePage({
     : seriesList;
 
   const activeFilters: string[] = [];
+  if (q.trim()) activeFilters.push(`คำค้น: "${q.trim()}"`);
   if (categoryFilter) {
     const cat = categories.find((c) => c.slug === categoryFilter);
     activeFilters.push(`หมวดหมู่: ${cat?.name ?? categoryFilter}`);
@@ -67,14 +69,17 @@ export default async function KnowledgePage({
     activeFilters.push(`Series: ${ser?.name ?? seriesFilter}`);
   }
   if (typeFilter) activeFilters.push(`ประเภท: ${typeFilter}`);
-  if (tagFilter) activeFilters.push(`แท็ก: ${tagFilter}`);
+  if (tagFilter) {
+    const matchedTag = tags.find((t) => t.slug === tagFilter || t.name === tagFilter);
+    activeFilters.push(`แท็ก: #${matchedTag?.name ?? tagFilter}`);
+  }
   if (sortParam === "updated") activeFilters.push("เรียงตาม: อัปเดตล่าสุด");
   if (sortParam === "title_asc") activeFilters.push("เรียงตาม: หัวข้อ (น้อย → มาก)");
   if (sortParam === "title_desc") activeFilters.push("เรียงตาม: หัวข้อ (มาก → น้อย)");
 
   function searchUrl(overrides: Record<string, string>) {
     const params = new URLSearchParams();
-    if (q) params.set("q", q);
+    if (q && !("q" in overrides)) params.set("q", q);
     if (categoryFilter && !("category" in overrides)) params.set("category", categoryFilter);
     if (seriesFilter && !("series" in overrides)) params.set("series", seriesFilter);
     if (typeFilter && !("type" in overrides)) params.set("type", typeFilter);
@@ -105,7 +110,7 @@ export default async function KnowledgePage({
       seriesList={visibleSeries}
       tags={tags}
       activeFilters={activeFilters}
-      clearUrl={searchUrl({ type: "", category: "", series: "", tag: "", sort: "", page: "" })}
+      clearUrl="/knowledge"
     />
   );
 }

@@ -244,9 +244,20 @@ export async function parseXlsxInBrowser(buffer: ArrayBuffer): Promise<SheetData
   if (ssBytes) {
     const ssDoc = domParser.parseFromString(decoder.decode(ssBytes), "application/xml");
     ssDoc.querySelectorAll("si").forEach((si) => {
-      const text = Array.from(si.querySelectorAll("t"))
-        .map((t) => t.textContent ?? "")
-        .join("");
+      let text = "";
+      for (const child of Array.from(si.children)) {
+        const localName = child.localName || child.nodeName;
+        if (localName === "t") {
+          text += child.textContent ?? "";
+        } else if (localName === "r") {
+          for (const runChild of Array.from(child.children)) {
+            if ((runChild.localName || runChild.nodeName) === "t") {
+              text += runChild.textContent ?? "";
+            }
+          }
+        }
+        // Intentionally ignore <rPh> (phonetic ruby runs)
+      }
       sharedStrings.push(text);
     });
   }
@@ -287,9 +298,21 @@ export async function parseXlsxInBrowser(buffer: ArrayBuffer): Promise<SheetData
           const sIdx = Number(cell.querySelector("v")?.textContent ?? -1);
           val = sharedStrings[sIdx] ?? "";
         } else if (type === "inlineStr") {
-          val = Array.from(cell.querySelectorAll("t"))
-            .map((t) => t.textContent ?? "")
-            .join("");
+          const isEl = cell.querySelector("is");
+          if (isEl) {
+            for (const child of Array.from(isEl.children)) {
+              const localName = child.localName || child.nodeName;
+              if (localName === "t") {
+                val += child.textContent ?? "";
+              } else if (localName === "r") {
+                for (const runChild of Array.from(child.children)) {
+                  if ((runChild.localName || runChild.nodeName) === "t") {
+                    val += runChild.textContent ?? "";
+                  }
+                }
+              }
+            }
+          }
         } else {
           val = cell.querySelector("v")?.textContent ?? "";
         }
@@ -377,58 +400,72 @@ class RandomizerSoundEngine {
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!this.ctx) {
-      this.ctx = new AudioCtx();
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!this.ctx || this.ctx.state === "closed") {
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === "suspended") {
+        void this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    if (this.ctx.state === "suspended") {
-      void this.ctx.resume();
-    }
-    return this.ctx;
   }
 
   playTick(pitchFactor = 1) {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(520 * pitchFactor, now);
-    osc.frequency.exponentialRampToValueAtTime(220, now + 0.028);
-
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.032);
-  }
-
-  playWin() {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    const now = ctx.currentTime;
-
-    notes.forEach((freq, idx) => {
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const start = now + idx * 0.075;
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, start);
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(520 * pitchFactor, now);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.028);
 
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.09, start + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.36);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.38);
-    });
+      osc.start(now);
+      osc.stop(now + 0.032);
+    } catch {
+      // Ignore audio hardware/policy errors so animation loop never breaks
+    }
+  }
+
+  playWin() {
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      const now = ctx.currentTime;
+
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = now + idx * 0.075;
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, start);
+
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(0.09, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.36);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.38);
+      });
+    } catch {
+      // Ignore audio hardware/policy errors
+    }
   }
 }
 

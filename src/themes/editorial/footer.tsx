@@ -14,7 +14,9 @@ export function EditorialFooter({ siteName, footerText }: ThemeFooterProps) {
           <Link href={"/tools" as Route}>Web Tools</Link>
           <Link href={"/portfolio" as Route}>Portfolio</Link>
           <Link href={"/series" as Route}>Series</Link>
-          <Link href="/admin">Admin</Link>
+          <Link href={"/about" as Route}>เกี่ยวกับ</Link>
+          <Link href={"/contact" as Route}>ติดต่อ</Link>
+          <a href="/rss.xml">RSS</a>
           <a href="/sitemap.xml">Sitemap</a>
           <a href="/llms.txt">llms.txt</a>
         </nav>

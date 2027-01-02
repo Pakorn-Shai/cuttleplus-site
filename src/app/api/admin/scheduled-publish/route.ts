@@ -15,6 +15,8 @@ import { consumeRateLimit } from "@/lib/rate-limit";
  *   3. `Authorization: Bearer <SCHEDULER_SECRET>` (external cron callers).
  */
 
+import { hasTrustedOrigin } from "@/lib/request-security";
+
 function tokenMatches(supplied: string, expected: string): boolean {
   const suppliedBuffer = Buffer.from(supplied);
   const expectedBuffer = Buffer.from(expected);
@@ -22,7 +24,8 @@ function tokenMatches(supplied: string, expected: string): boolean {
 }
 
 async function handleScheduledPublish(request: Request) {
-  const owner = await getOwnerSession();
+  const isGet = request.method === "GET";
+  const owner = isGet ? null : await getOwnerSession();
   const authorization = request.headers.get("authorization") ?? "";
   const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
 
@@ -43,6 +46,10 @@ async function handleScheduledPublish(request: Request) {
       scheduleName,
     });
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (owner && !authorizedByToken && !hasTrustedOrigin(request)) {
+    return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
   }
 
   const identity = owner?.id ?? "scheduler-cron";

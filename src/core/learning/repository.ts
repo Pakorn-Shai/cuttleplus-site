@@ -114,6 +114,11 @@ export async function findPublicLearningSubject(slug: string) {
   });
   if (!subject) return null;
 
+  // In a PUBLIC subject, only list PUBLIC lessons; in an UNLISTED subject, list PUBLIC + UNLISTED
+  const visibleLessons = subject.visibility === "PUBLIC"
+    ? subject.lessons.filter((l) => l.visibility === "PUBLIC")
+    : subject.lessons;
+
   return {
     id: subject.id,
     name: subject.name,
@@ -123,7 +128,8 @@ export async function findPublicLearningSubject(slug: string) {
     gradeLevel: subject.gradeLevel ?? undefined,
     color: subject.color ?? "#F28C38",
     coverUrl: subject.coverUrl ?? undefined,
-    lessons: subject.lessons.map((l) => ({
+    visibility: subject.visibility,
+    lessons: visibleLessons.map((l) => ({
       id: l.id,
       title: l.title,
       slug: l.slug,
@@ -149,12 +155,16 @@ export async function findPublicLearningLesson(subjectSlug: string, lessonSlug: 
   });
   if (!subject) return null;
 
-  const index = subject.lessons.findIndex((l) => l.slug === lessonSlug);
-  if (index < 0) return null;
-  const lesson = subject.lessons[index];
+  const lesson = subject.lessons.find((l) => l.slug === lessonSlug);
+  if (!lesson) return null;
+
+  const navLessons = subject.visibility === "PUBLIC"
+    ? subject.lessons.filter((l) => l.visibility === "PUBLIC")
+    : subject.lessons;
+  const navIndex = navLessons.findIndex((l) => l.slug === lessonSlug);
   const artifacts = buildContentArtifacts(parseStoredDocument(lesson.contentJson).readerBlocks);
-  const previous = subject.lessons[index - 1];
-  const next = subject.lessons[index + 1];
+  const previous = navIndex > 0 ? navLessons[navIndex - 1] : undefined;
+  const next = navIndex >= 0 && navIndex < navLessons.length - 1 ? navLessons[navIndex + 1] : undefined;
 
   return {
     lesson: {
@@ -174,9 +184,10 @@ export async function findPublicLearningLesson(subjectSlug: string, lessonSlug: 
       publishedAt: lesson.publishedAt?.toISOString().slice(0, 10),
       updatedAt: lesson.updatedAt.toISOString().slice(0, 10),
     } satisfies PublicLearningLesson,
+    visibility: subject.visibility === "UNLISTED" || lesson.visibility === "UNLISTED" ? ("UNLISTED" as const) : ("PUBLIC" as const),
     previous: previous ? { title: previous.title, slug: previous.slug } : undefined,
     next: next ? { title: next.title, slug: next.slug } : undefined,
-    totalLessons: subject.lessons.length,
-    lessonIndex: index + 1,
+    totalLessons: navLessons.length,
+    lessonIndex: navIndex >= 0 ? navIndex + 1 : 1,
   };
 }

@@ -1,12 +1,12 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { destroyOwnerSession, requireOwner } from "@/lib/auth";
+import { destroyOwnerSession, requireOwner, revokeAllOwnerSessions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function revokeAllSessionsAction() {
   const owner = await requireOwner();
+  await revokeAllOwnerSessions();
   await prisma.auditLog.create({
     data: { userId: owner.id, action: "SESSIONS_REVOKED", entityType: "User", entityId: owner.id },
   });

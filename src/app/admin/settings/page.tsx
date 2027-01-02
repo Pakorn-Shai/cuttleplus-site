@@ -1,6 +1,8 @@
-import { DatabaseBackup, Download, Globe2, ListOrdered, Palette, RotateCcw, Save, Settings2, Shield, Sparkles } from "lucide-react";
+import { DatabaseBackup, Download, Globe2, ListOrdered, LogOut, Palette, RotateCcw, Save, Settings2, Shield, Sparkles } from "lucide-react";
+import { revokeAllSessionsAction } from "@/app/admin/security/actions";
 import { BackupRestore } from "@/components/admin/backup-restore";
 import { BackupValidator } from "@/components/admin/backup-validator";
+import { ConfirmButton } from "@/components/admin/confirm-button";
 import { getSiteSettings } from "@/core/site/settings";
 import { saveSiteSettingsAction } from "./actions";
 
@@ -54,6 +56,15 @@ export default async function SiteSettingsPage({ searchParams }: { searchParams:
 
       <div style={{ marginTop: 16 }}><button className="primary-button" type="submit"><Save size={14} /> บันทึกการตั้งค่า</button></div>
     </form>
+
+    <section className="admin-panel settings-panel backup-panel"><div className="panel-head"><h3><Shield size={15} /> ความปลอดภัยของ Session</h3></div><div className="panel-body backup-copy">
+      <p>หากสงสัยว่ามีอุปกรณ์อื่นเข้าสู่ระบบอยู่ สามารถยกเลิก Session ทั้งหมดได้ทันที ทุกเบราว์เซอร์ที่ล็อกอินไว้จะต้องเข้าสู่ระบบใหม่อีกครั้ง</p>
+      <form action={revokeAllSessionsAction}>
+        <ConfirmButton className="danger-button" type="submit" message="ยกเลิก Session ทั้งหมดในทุกอุปกรณ์ และออกจากระบบตอนนี้?">
+          <LogOut size={14} /> ยกเลิกทุก Session (ออกจากระบบทุกอุปกรณ์)
+        </ConfirmButton>
+      </form>
+    </div></section>
 
     <section className="admin-panel settings-panel backup-panel"><div className="panel-head"><h3><DatabaseBackup size={15} /> Database backup</h3></div><div className="panel-body backup-copy">
       <p>ดาวน์โหลดข้อมูลเว็บไซต์เป็น JSON แบบ versioned รวมบทความ Revision หมวดหมู่ แท็ก ชุดความรู้ การตั้งค่า Theme ประวัติ AI และ Audit log</p>

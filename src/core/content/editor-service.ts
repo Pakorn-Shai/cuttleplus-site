@@ -154,15 +154,24 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
   const document = createStoredDocument(artifacts.blocks, input.editorBlocks) as unknown as Prisma.InputJsonValue;
   const category = input.categorySlug ? await prisma.category.findUnique({ where: { slug: input.categorySlug } }) : null;
   const coverMedia = input.coverMediaId ? await prisma.media.findUnique({ where: { id: input.coverMediaId }, select: { id: true } }) : null;
-  const tagNames = [...new Set(input.tags.map((tag) => tag.trim()).filter(Boolean))].slice(0, 20);
+  const tagBySlug = new Map<string, string>();
+  for (const rawTag of input.tags) {
+    const name = rawTag.trim();
+    const tagSlug = createSlug(name);
+    if (name && tagSlug && !tagBySlug.has(tagSlug)) {
+      tagBySlug.set(tagSlug, name);
+      if (tagBySlug.size >= 20) break;
+    }
+  }
 
   return prisma.$transaction(async (tx) => {
     const slug = input.id ? requestedSlug : await availableSlug(tx, requestedSlug);
     const previous = input.id ? await tx.content.findUnique({ where: { id: input.id }, select: { slug: true } }) : null;
-    const tags = await Promise.all(tagNames.map((name) => {
-      const tagSlug = createSlug(name);
-      return tx.tag.upsert({ where: { slug: tagSlug }, update: { name }, create: { name, slug: tagSlug } });
-    }));
+    const tags = await Promise.all(
+      [...tagBySlug.entries()].map(([tagSlug, name]) =>
+        tx.tag.upsert({ where: { slug: tagSlug }, update: { name }, create: { name, slug: tagSlug } }),
+      ),
+    );
     const data = {
       title: input.title.trim() || "ไม่มีชื่อ",
       subtitle: input.subtitle?.trim() || null,
@@ -187,10 +196,15 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
 
     if (previous && previous.slug !== content.slug) {
       const sourcePath = `/knowledge/${previous.slug}`;
+      const targetPath = `/knowledge/${content.slug}`;
+      // Remove any old redirect pointing away from the newly-active slug to prevent redirect loops
+      await tx.slugRedirect.deleteMany({ where: { sourcePath: targetPath } });
+      // Collapse redirect chains (A -> B -> C becomes A -> C)
+      await tx.slugRedirect.updateMany({ where: { targetPath: sourcePath }, data: { targetPath } });
       await tx.slugRedirect.upsert({
         where: { sourcePath },
-        update: { targetPath: `/knowledge/${content.slug}`, statusCode: 308 },
-        create: { sourcePath, targetPath: `/knowledge/${content.slug}`, statusCode: 308 },
+        update: { targetPath, statusCode: 308 },
+        create: { sourcePath, targetPath, statusCode: 308 },
       });
     }
 
@@ -204,13 +218,21 @@ export async function saveEditorDraft(input: SaveEditorDraftInput, userId?: stri
         contentJson: document,
         contentHtml: content.contentHtml,
         plainText,
+        metadataJson: {
+          subtitle: content.subtitle,
+          categoryId: content.categoryId,
+          seoTitle: content.seoTitle,
+          seoDescription: content.seoDescription,
+          ogImageUrl: content.ogImageUrl,
+          tags: [...tagBySlug.values()],
+        },
         createdById: userId,
         reason: "Manual save",
       } });
     }
 
     await tx.auditLog.create({ data: { userId, action: input.id ? "CONTENT_UPDATED" : "CONTENT_CREATED", entityType: "Content", entityId: content.id } });
-    return { id: content.id, slug: content.slug, updatedAt: content.updatedAt.toISOString() };
+    return { id: content.id, slug: content.slug, previousSlug: previous?.slug, updatedAt: content.updatedAt.toISOString() };
   });
 }
 

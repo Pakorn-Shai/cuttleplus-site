@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Fraunces, JetBrains_Mono, Noto_Sans_Thai, Plus_Jakarta_Sans } from "next/font/google";
 import { getSiteSettings } from "@/core/site/settings";
+import { getCanonicalSiteUrl, sanitizeHref } from "@/lib/safe-url";
 import "./globals.css";
 
 const notoSansThai = Noto_Sans_Thai({
@@ -32,16 +33,56 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  colorScheme: "light dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F7F5F0" },
+    { media: "(prefers-color-scheme: dark)", color: "#141311" },
+  ],
+};
+
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettings();
+  const baseUrl = getCanonicalSiteUrl();
+  const defaultTitle = settings.defaultMetaTitle.trim() || settings.siteName;
+  const defaultDescription = settings.defaultMetaDescription.trim() || settings.siteDescription;
+  const customOg = sanitizeHref(settings.ogImageUrl, { allowRelative: true });
+  const defaultOgImage = customOg || `/api/og?title=${encodeURIComponent(defaultTitle)}`;
+  const customFavicon = sanitizeHref(settings.faviconUrl, { allowRelative: true });
+
   return {
-    metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
-    title: { default: settings.siteName, template: `%s · ${settings.siteName}` },
-    description: settings.siteDescription,
+    metadataBase: new URL(baseUrl),
+    title: { default: defaultTitle, template: `%s · ${settings.siteName}` },
+    description: defaultDescription,
+    alternates: {
+      types: {
+        "application/rss+xml": `${baseUrl}/rss.xml`,
+      },
+    },
+    ...(customFavicon ? { icons: { icon: customFavicon } } : {}),
+    openGraph: {
+      type: "website",
+      siteName: settings.siteName,
+      title: defaultTitle,
+      description: defaultDescription,
+      locale: settings.defaultLanguage === "en" ? "en_US" : "th_TH",
+      images: [{ url: defaultOgImage, width: 1200, height: 630, alt: defaultTitle }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: defaultTitle,
+      description: defaultDescription,
+      images: [defaultOgImage],
+    },
   };
 }
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const settings = await getSiteSettings();
+  const lang = /^[a-z]{2}(-[A-Z]{2})?$/.test(settings.defaultLanguage.trim())
+    ? settings.defaultLanguage.trim()
+    : "th";
+
   const fontClasses = [
     notoSansThai.variable,
     plusJakarta.variable,
@@ -50,7 +91,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   ].join(" ");
 
   return (
-    <html lang="th" className={fontClasses} suppressHydrationWarning data-scroll-behavior="smooth">
+    <html lang={lang} className={fontClasses} suppressHydrationWarning data-scroll-behavior="smooth">
       <body>{children}</body>
     </html>
   );
